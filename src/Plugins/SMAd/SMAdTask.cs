@@ -12,6 +12,7 @@ using SMAd.Models;
 using SMAd.PlaywrightHumanInput;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.Arm;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -798,33 +799,7 @@ namespace QTP.Plugins
 
                 if (ctx.Config.IsTest)
                 {
-                    //entry.FirstPageUrl = "https://wm.m.sm.cn/s?from=10000&q=塑料";
-                    //entry.FirstPageUrl = "https://pro.m.jd.com/mall/active/KtpmHjYN5sC8vyEfvBSesVjwn9Z/index.html?babelChannel=ttt12";
-                    //entry.FirstPageUrl = "https://pro.m.jd.com/mall/active/27cGVLCp2Rk5UAemjMvigeJXok9/index.html?babelChannel=ttt1&hy_entry=UC_SearchSkin";
-                    //entry.FirstPageUrl = "https://m.1688.com/zw/hamlet.html?scene=8&q=%E7%AF%AE%E7%90%83%E8%B6%B3%E7%90%83&imgurl=img/ibank/O1CN014k1XW01LMa13eBYoI_!!2207873421285-0-cib.jpg&cosite=smjj&keywordid=74320369958&trackid={}&format=shandian&bd_vid=11084568593119754510&outerId=618324461983&creative=50000002313693958&trackid=88585857717827007619670&clickid=11084568593119754510&uctrackid=czoxMTY5NjMwNTUyNjMzNDM1MDE2MTtjOjUwMDAwMDAyMzEzNjkzOTU4O2Q6ZG1wXy01NjI5MzQyMTI1NDM3MjIyOTQ4O3A6d2w=&flowfrom=shenma";
-                    //entry.FirstPageUrl = "https://m.1688.com/zw/hamlet.html?scene=3&q=%E5%A1%91%E6%96%99%E6%A8%A1%E5%85%B7%E5%A4%9A%E5%B0%91%E9%92%B1&cosite=smjj&trackid=885827136664257764685798&format=normal&location=landing_t4&m_k=80038854275&m_clk=15542951353857784139&m_q=%E5%A1%91%E6%96%99&m_ac=210412920&m_p=124655212&m_a=1523902729&m_c=50000002440881896&d11=&d22=&d12=&d23=&clickid=15542951353857784139&uctrackid=czoxMzQzNDI3MzM1MTU0OTc2Nzg1NztjOjUwMDAwMDAyNDQwODgxODk2O2Q6ZG1wXy0zODE5MDc0MTIxNTI1ODQ4NjMwO3A6d2w=&flowfrom=shenma";
-                    //entry.FirstPageUrl = "https://pro.m.jd.com/mall/active/6PRJiy2LHsUc6oezS9u5rjfYqmj/index.html";
-                    //entry.FirstPageUrl = "https://ada.baidu.com/site/wjzil0aoc/agent?imid=0e6e62a63da5f8b552f4c1cfa0e24a24&wid=4b534c47-561f-4f2a-3d1e-1773718306115_0_0#QD=BDHYYF2-HEBAO&bd_vid=Pjn1nj6drH6knHcYn1bkP1Tkg1cznW-xnNtknjKxP7tkn16dnjm4PWDLnW6&fid=Pjn1nj6drH6knHcYn1bkP1Tkg1cznW-xnf&ch=4&bd_bxst=EiaKyOnXEhX906pda0DD0n_FVfHh0cjI00000KQ0leEGkEjQLqHdseHfVnExdef0000000000000ReKnmkRf8iDj0000fcrC5z0000jBLvzx5fD00Kn0560ikEjQLtjo8ShzknZ5d5gjVPaYQtUszqO0leEG__HK1qHdseHfV7OAtnExsr8elTHTkIj0ltQs_UldvnQFzJpq3oHs000005OOOOOOOOOOmtdeXs/merchant_bot_layer";
-                    //entry.FirstPageUrl = "https://cunliangtech.com/getTwo2/jiaoyu/30/538y9i3v.html?bd_vid=9456839952995755725";
-                    //entry.FirstPageUrl = "https://site.u-mob.cn/211562631/7489236/25120851a4df3de2f64bf2874399e5322bf9ba.html?uctrackid=czo2NzU1ODEyMDY1NjUzNDk4MjQ7Yzo1MDAwMDAwMjQ1MzEwMzcxODtkOmRtcF81MDAyNzcxNjQyNzUzMzI3MzY0O3A6d2w=&keyword=%E4%B8%AD%E5%9B%BD%E9%BB%84%E9%87%91%E6%8A%95%E8%B5%84%E7%BD%91&query=%E7%8E%B0%E5%9C%A8%E4%B9%B0%E9%BB%84%E9%87%91%E6%8A%95%E8%B5%84%E6%80%8E%E4%B9%88&codedip=118%2E249%2E20%2E238&regioncode=17957122#/jinfan/page0";
-                    //entry.FirstPageUrl = "https://www.louisvuitton.cn/zhs-cn/homepage";
-                    //entry.FirstPageUrl = "https://www.ncpjy.cn/content.html?q=%E7%A0%94%E7%A9%B6%E7%94%9F&keywordid=1361648768492&site=23&bd_vid=11661194032580761324";
-                    //entry.FirstPageUrl = "http://prom.sjk520.top/db_p_h5/v1/keysearch.html?app_id=9001&content_id=50700164&keyword=%E5%92%A8%E8%AF%A2%E5%85%AC%E5%8F%B8&plan=4&bd_vid=8521736992881948758";
-                    //entry.FirstPageUrl = "https://aisite.wejianzhan.com/site/wjzsorv8/8fde5eff-530e-43ad-a8be-37ab96c77d4b?q=AI%E5%9F%B9%E8%AE%AD&pm_key=47622062&multi_key=5_211314986_70005&page_scene=48&bword=%E5%B9%B3%E9%9D%A2%E8%AE%BE%E8%AE%A1ai%E8%BD%AF%E4%BB%B6%E6%95%99%E7%A8%8B&intent=%E5%AD%A6%E4%B9%A0%E6%9C%9F-1&adGroupId=124118580&campaignId=1501472115&planname=20250423_%E7%A5%9E%E9%A9%AC_ocpc_AI%E5%9F%B9%E8%AE%AD_wise&kid=-1&ip=113.121.217.233&clickid=18286375348828523544&uctrackid=czo3MjU4OTY0ODE0NDk2MDMyMjA3O2M6NTAwMDAwMDIzODMwMTY1Nzg7ZDpkbXBfMzk4MTAwNDA5MDE3NjMzNzk5OTtwOnds&flowfrom=shenma&wid=19669bb7138d4ce3834a9f198b6ff99e_0_0#showRetainPopup";
-                    //entry.FirstPageUrl = "https://b2b.baidu.com/m/aitf/s?q=%E6%89%8B%E6%9C%BA%E6%9D%A1%E7%A0%81%E6%89%AB%E6%8F%8F%E5%99%A8&fid=519938827&styl=b&sid=90311_811014_70004_70027&a_keywordid=77982777850&creativeId=50000002365855081&clickid=5426022486127520210&uctrackid=czoxNjQzNjA1NTU1MTExNzcyNDUyMTtjOjUwMDAwMDAyMzY1ODU1MDgxO2Q6ZG1wXy02NjAzMDY3MTY1MjQ2NTA3NzY3O3A6d2w=&flowfrom=shenma";
-                    //entry.FirstPageUrl = "https://wm.m.sm.cn/s?from=wm100000&q=%E6%9C%89%E6%B2%A1%E6%9C%89%E7%90%86%E8%B4%A2%E7%9A%84%E8%BD%AF%E4%BB%B6";
-                    //entry.FirstPageUrl = "https://wm.m.sm.cn/s?from=wm100000&q=9game";
-                    //entry.FirstPageUrl = "https://b2b.baidu.com/m/aitf/s?q=24k%E9%95%80%E9%87%91%E5%9B%9E%E6%94%B6%E4%BB%B7%E6%A0%BC&fid=519938828&styl=b&sid=90311_811015_70000_70019&a_keywordid=75706230683&creativeId=50000002335958907&clickid=180377737532562088&uctrackid=czo0NzE4MTM4Mjk1NDk5NzQ4Mjg3O2M6NTAwMDAwMDIzMzU5NTg5MDc7ZDpkbXBfLTgzNjI1MDg1MzY1MjE5Mzg5OTg7cDp3bA==&flowfrom=shenma\r\n";
-                    //entry.FirstPageUrl = "https://so.m.sm.cn/s?q=鱿鱼游戏&from=751111&safe=1&by=suggest&snum=6";
-                    //entry.FirstPageUrl = "https://m.1688.com///_____tmd_____/punish?x5secdata=xf86Wdfu_WkBrkNgrkvOe0eXAoOUDbQAO89fQ0aNI2Blp-KnxXlfyiKRTCqq_PdAaQfhVWzwaFtQsA7CZOnO48Uzi6kKFOHkhYUf2D_VE8cBFh9Yd_8-6BEdES8McRTNkj4Wn-EAZKhDJdLzn2vscZ5iHAQvIACc7u_xc368YHkSnRCw-wrlFWCJSR_HAiSuGfCJaJWPFAbVreKS7QYOLRpcKuF4NRtd7ZedbLYY_FXN1_9sPges-2uYcZt1Y_huvuxUJairOPmv0b7yBdfBT-LiJ_vGq6R2sxwCmpVxYfeSzaM7R_pcLWKPn_859ZXPIFCoiq4ZlebxU0OREPlnCEQB2WkRbtQK_FIiwSsmFsLI9xLi4B1A-5_pFhMJeW4Ix-6SySYtLSYhO52qUmOut4ZIODQQkIxN4QlUghTVExMpVFz-sgbtD4lWHzBmA402fGV_FesadRCCCW1L0-avEkZwECU2U6cJv_FMqzUtb5WEoMjweXbCnMzJyDFX8aXTF70qfn6DBSen0rUkE77MzZ3C03GReDPJvCTIzSP7dE5g6kAwiFOliNJyqg9B-rLZgsrpryBTqOrT8yjQhbujLseX511AbcFl_KzR-oJyGR672iD5UnuVm1ctWJ-LpdTcVOLRaXFxHxzHjWLa3D-rGNlhOaEta4qMqERkPLqg5zZ9U__bx__m.1688.com%2f&x5step=1";
-                    //entry.FirstPageUrl = "https://www.jqlive16.cc";
-                    //entry.FirstPageUrl = "https://m.p4psearch.1688.com/page.html?spm=a2638t.27966843.0.0.67b6436csKR08G&q=%E8%A1%A3%E6%9C%8D%E5%A5%B3%E6%AC%BE&exp=wxReListExp:C;wxCpxGuessExp:B&hpageId=wx-list-v3";
-                    //entry.FirstPageUrl = "https://www.louisvuitton.cn/zhs-cn/men/accessories/belts/_/N-t1g9dx5w?utm_source=shenma&utm_medium=cpc&utm_campaign=A1_W_OT_E_BZ_BZ_M_E_AO_RTOMNI&utm_term=MAIN-DES3";
-                    //entry.FirstPageUrl = "https://abrahamjuliot.github.io/creepjs/";
-                    //entry.FirstPageUrl = "https://adtomall.cn/content/pixelscan/r2/";
-                    //entry.FirstPageUrl = "https://t1.publicis-groupe.cn/hat?_t=r&type=clk&v=1&_z=m&_inst=saas&hat_id=aaaaaabbbbb&_ms=0&_dt=PHN&_plt=MBL&hat_iesid=__IESID__&imp_id=__IMPID__&uoo=__UOO__&os=__OS__&meid=__IMEI__&idfa=__IDFA__&oaid=__OAID__&mac=__MAC__&androidid=__ANDROIDID__&openudid=__OPENUDID__&useragent=__UA__&ts=__TS__&ip=__IP__&r=[timestamp]&_rc=ea3c&uid=__CAID__&uid_type=CAID&_ul=https%3A%2F%2Fvisa-h5.offerpluscn.com%2Foffer%2Foffer_1782437725_6a3dd75d9fc21%3Fh0%3D__OS__%26h1%3D__IMEI__%26h2%3D__ANDROIDID__%26h5%3D__MAC__%26h7%3D__IDFA__%26h8%3D__OPENUDID__%26h10%3D__OAID__%26hat_id%3DNDgyMTgmNjIxMjE2MCbFVw%26_inst%3Dsaas";
-                    //entry.FirstPageUrl = "https://visa-h5.offerpluscn.com/offer/offer_1782437725_6a3dd75d9fc21?h0=__OS__&h1=__IMEI__&h2=__ANDROIDID__&h5=__MAC__&h7=__IDFA__&h8=__OPENUDID__&h10=__OAID__&hat_id=";
-                    //entry.FirstPageUrl = "https://visa-h5.offerpluscn.com/travel?h0=__OS__&h1=__IMEI__&h2=__ANDROIDID__&h5=__MAC__&h7=__IDFA__&h8=__OPENUDID__&h49=__OAID__&hat_id=KKQQQDKDSDFSDFSDFS&_inst=saas";
+                    entry.FirstPageUrl = "https://visa-h5.offerpluscn.com/applepay?hat_id=20261113&_inst=saas";
                 }
 
                 if (string.IsNullOrWhiteSpace(entry.FirstPageUrl))
@@ -1432,115 +1407,65 @@ namespace QTP.Plugins
             token.ThrowIfCancellationRequested();
             //https://visa-h5.offerpluscn.com/travel?h0=__OS__&h1=__IMEI__&h2=__ANDROIDID__&h5=__MAC__&h7=__IDFA__&h8=__OPENUDID__&h49=__OAID__&hat_id=NDgyMTgmNjIxMzU2MSZ8XQ&_inst=saas
 
+
             var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
             {
                 Name = "接受"
             });
-            if (!await CDPHelper.WaitForAsync(acceptButton, 5000))
-            {
-                return FlowControl.EndTask;
-            }
-            await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-            await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
 
-            var sectionTitle = ctx.Page!
-            .Locator(".section-title-row")
-            .Filter(new()
+            if (await CDPHelper.WaitForAsync(acceptButton, 5000))
             {
-                Has = ctx.Page!
-                    .Locator(".section-title-main")
-                    .Filter(new()
-                    {
-                        HasTextRegex = new Regex(@"^机票$")
-                    })
-            });
-            var firstCard = sectionTitle
-                .Locator("xpath=following-sibling::*[1]")
-                .Locator(".card-half-item")
-                .First;
-            if ((await firstCard.CountAsync()) > 0)
-            {
-                var resultClicked = await ClickAndDetectNavigationAsync(ctx, firstCard, token);
-                if (resultClicked.Navigated)
+                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
+                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+                var images = ctx.Page!.Locator(".content-image-card");
+                var applePay = ctx.Page!.Locator(".applepay-card-item-third");
+                int count = await applePay.CountAsync();
+                var elements = new List<ILocator>();
+                for (int i = 0; i < count; i++)
                 {
-                    await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-                    // 第二步：立即预订
-                    var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
-                    if (await CDPHelper.WaitForAsync(reserveButton, 5000))
+                    elements.Add(applePay.Nth(i));
+                }
+                if (await images.CountAsync() == 4)
+                {
+                    elements.Add(images.Nth(1));
+                    elements.Add(images.Nth(2));
+                }
+
+                if (elements.Count() > 0)
+                {
+                    Random.Shared.Shuffle(CollectionsMarshal.AsSpan(elements));
+                    foreach (var item in elements)
                     {
-                        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
-                        await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-                        // 第二步：等待二次确认弹窗
-                        var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
+                        if (await CDPHelper.WaitForAsync(item, 5000))
                         {
-                            Exact = true
-                        });
-                        if (await CDPHelper.WaitForAsync(continueButton, 5000))
-                        {
-                            var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-                            if (result.Navigated)
+                            await item.ScrollIntoViewIfNeededAsync();
+                            var resultClicked = await ClickAndDetectNavigationAsync(ctx, item, token);
+                            if (resultClicked.Navigated)
                             {
-                                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                var acceptCookies = ctx.Page!.GetByRole(
-                                    AriaRole.Button,
-                                    new() { Name = "Accept All Cookies" }
-                                );
-                                if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
+                                try
                                 {
-                                    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
-                                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+                                    var continueButton = ctx.Page!.GetByText("领取优惠", new()
+                                    {
+                                        Exact = true
+                                    });
+                                    if (await CDPHelper.WaitForAsync(continueButton, 5000))
+                                    {
+                                        await ClickAndDetectNavigationAsync(ctx, continueButton, token);
+                                    }
                                 }
+                                catch (Exception)
+                                {
+
+                          
+                                }
+
+                                return await HandleLandingPageAsync(ctx, token);
+
                             }
-                        }
-                    }
 
-
-
-                }
-            }
-            else
-            {
-                // 第二步：立即预定
-                var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
-
-                if (await CDPHelper.WaitForAsync(reserveButton, 5000))
-                {
-                    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
-                    await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-                    // 第二步：等待二次确认弹窗
-                    var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
-                    {
-                        Exact = true
-                    });
-                    if (await CDPHelper.WaitForAsync(continueButton, 5000))
-                    {
-                        var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-                        if (result.Navigated)
-                        {
-                            await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                            var acceptCookies = ctx.Page!.GetByRole(
-                                AriaRole.Button,
-                                new() { Name = "Accept All Cookies" }
-                            );
-                            if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
-                            {
-                                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
-                                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                            }
                         }
                     }
                 }
-
-            }
-
-            this.QTPExecuteClickthrough(ctx.Config.TaskId);
-            LogWriteLine($"{this.Title}:ExecuteWorker:Clickthrough");
-            ctx.PageTriggerClick = true;
-            await Task.Delay(CommonHelper.RandomRange(2500, 3500), token);
-            var closeButton = ctx.Page!.Locator(".van-popup .van-icon-close").First;
-            if (await CDPHelper.WaitForAsync(closeButton, 5000))
-            {
-                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, closeButton);
             }
             return await HandleLandingPageAsync(ctx, token);
         }
@@ -1643,118 +1568,179 @@ namespace QTP.Plugins
         {
             await Task.Delay(CommonHelper.RandomRange(3000, 5000), token);
 
-            if (entry.FirstPageUrl!.StartsWith("https://visa-h5.offerpluscn.com/travel?"))
+
+            var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
             {
-                var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
-                {
-                    Name = "接受"
-                });
-                if (await CDPHelper.WaitForAsync(acceptButton, 5000))
-                {
-                    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                    var sectionTitle = ctx.Page!
-                    .Locator(".section-title-row")
-                    .Filter(new()
-                    {
-                        Has = ctx.Page!
-                            .Locator(".section-title-main")
-                            .Filter(new()
-                            {
-                                HasTextRegex = new Regex(@"^机票$")
-                            })
-                    });
+                Name = "接受"
+            });
 
-                    var firstCard = sectionTitle
-                        .Locator("xpath=following-sibling::*[1]")
-                        .Locator(".card-half-item")
-                        .First;
+            if (await CDPHelper.WaitForAsync(acceptButton, 5000))
+            {
+                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
+                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+                var images = ctx.Page!.Locator(".content-image-card");
+                var applePay = ctx.Page!.Locator(".applepay-card-item-third");
+                int count = await applePay.CountAsync();
+                var elements = new List<ILocator>();
+                for (int i = 0; i < count; i++)
+                {
+                    elements.Add(applePay.Nth(i));
+                }
+                if (await images.CountAsync() == 4)
+                {
+                    elements.Add(images.Nth(1));
+                    elements.Add(images.Nth(2));
+                }
 
-                    var resultClicked = await ClickAndDetectNavigationAsync(ctx, firstCard, token);
-                    if (resultClicked.Navigated)
+                if (elements.Count() > 0)
+                {
+                    Random.Shared.Shuffle(CollectionsMarshal.AsSpan(elements));
+                    foreach (var item in elements)
                     {
-                        await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-                        // 第二步：立即预订
-                        var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
-                        if (await CDPHelper.WaitForAsync(reserveButton, 5000))
+                        if (await CDPHelper.WaitForAsync(item, 5000))
                         {
-                            await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
-                            await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-                            // 第二步：等待二次确认弹窗
-                            var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
+                            await item.ScrollIntoViewIfNeededAsync();
+                            var resultClicked = await ClickAndDetectNavigationAsync(ctx, item, token);
+                            if (resultClicked.Navigated)
                             {
-                                Exact = true
-                            });
-                            if (await CDPHelper.WaitForAsync(continueButton, 5000))
-                            {
-                                var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-                                if (result.Navigated)
+                                var continueButton = ctx.Page!.GetByText("领取优惠", new()
                                 {
-                                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                    var acceptCookies = ctx.Page!.GetByRole(
-                                        AriaRole.Button,
-                                        new() { Name = "Accept All Cookies" }
-                                    );
-                                    if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
+                                    Exact = true
+                                });
+                                if (await CDPHelper.WaitForAsync(continueButton, 5000))
+                                {
+                                    var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
+                                    if (result.Navigated)
                                     {
-                                        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
-                                        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+
                                     }
                                 }
                             }
-                        }
 
-                    }
-                }
-            }
-            else
-            {
-                var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
-                {
-                    Name = "接受"
-                });
-                if (await CDPHelper.WaitForAsync(acceptButton, 5000))
-                {
-                    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                    // 第二步：立即预定
-                    var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
-
-                    if (await CDPHelper.WaitForAsync(reserveButton, 5000))
-                    {
-                        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
-                        await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-                        // 第二步：等待二次确认弹窗
-                        var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
-                        {
-                            Exact = true
-                        });
-                        if (await CDPHelper.WaitForAsync(continueButton, 5000))
-                        {
-                            var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-                            if (result.Navigated)
-                            {
-                                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                var acceptCookies = ctx.Page!.GetByRole(
-                                    AriaRole.Button,
-                                    new() { Name = "Accept All Cookies" }
-                                );
-                                if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
-                                {
-                                    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
-                                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                }
-                            }
                         }
                     }
                 }
             }
 
-            var closeButton = ctx.Page!.Locator(".van-popup .van-icon-close").First;
-            if (await CDPHelper.WaitForAsync(closeButton, 5000))
-            {
-                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, closeButton);
-            }
+
+
+
+
+
+            #region visa1
+            //if (entry.FirstPageUrl!.StartsWith("https://visa-h5.offerpluscn.com/travel?"))
+            //{
+            //    var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
+            //    {
+            //        Name = "接受"
+            //    });
+            //    if (await CDPHelper.WaitForAsync(acceptButton, 5000))
+            //    {
+            //        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
+            //        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+            //        var sectionTitle = ctx.Page!
+            //        .Locator(".section-title-row")
+            //        .Filter(new()
+            //        {
+            //            Has = ctx.Page!
+            //                .Locator(".section-title-main")
+            //                .Filter(new()
+            //                {
+            //                    HasTextRegex = new Regex(@"^机票$")
+            //                })
+            //        });
+
+            //        var firstCard = sectionTitle
+            //            .Locator("xpath=following-sibling::*[1]")
+            //            .Locator(".card-half-item")
+            //            .First;
+
+            //        var resultClicked = await ClickAndDetectNavigationAsync(ctx, firstCard, token);
+            //        if (resultClicked.Navigated)
+            //        {
+            //            await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
+            //            // 第二步：立即预订
+            //            var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
+            //            if (await CDPHelper.WaitForAsync(reserveButton, 5000))
+            //            {
+            //                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
+            //                await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
+            //                // 第二步：等待二次确认弹窗
+            //                var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
+            //                {
+            //                    Exact = true
+            //                });
+            //                if (await CDPHelper.WaitForAsync(continueButton, 5000))
+            //                {
+            //                    var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
+            //                    if (result.Navigated)
+            //                    {
+            //                        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+            //                        var acceptCookies = ctx.Page!.GetByRole(
+            //                            AriaRole.Button,
+            //                            new() { Name = "Accept All Cookies" }
+            //                        );
+            //                        if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
+            //                        {
+            //                            await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
+            //                            await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+            //                        }
+            //                    }
+            //                }
+            //            }
+
+            //        }
+            //    }
+            //}
+            //else
+            //{
+            //    var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
+            //    {
+            //        Name = "接受"
+            //    });
+            //    if (await CDPHelper.WaitForAsync(acceptButton, 5000))
+            //    {
+            //        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
+            //        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+            //        // 第二步：立即预定
+            //        var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
+
+            //        if (await CDPHelper.WaitForAsync(reserveButton, 5000))
+            //        {
+            //            await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
+            //            await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
+            //            // 第二步：等待二次确认弹窗
+            //            var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
+            //            {
+            //                Exact = true
+            //            });
+            //            if (await CDPHelper.WaitForAsync(continueButton, 5000))
+            //            {
+            //                var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
+            //                if (result.Navigated)
+            //                {
+            //                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+            //                    var acceptCookies = ctx.Page!.GetByRole(
+            //                        AriaRole.Button,
+            //                        new() { Name = "Accept All Cookies" }
+            //                    );
+            //                    if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
+            //                    {
+            //                        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
+            //                        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+            //                    }
+            //                }
+            //            }
+            //        }
+            //    }
+            //}
+
+            //var closeButton = ctx.Page!.Locator(".van-popup .van-icon-close").First;
+            //if (await CDPHelper.WaitForAsync(closeButton, 5000))
+            //{
+            //    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, closeButton);
+            //}
+            #endregion
             await Task.Delay(TimeSpan.FromSeconds(150), token);
 
         }

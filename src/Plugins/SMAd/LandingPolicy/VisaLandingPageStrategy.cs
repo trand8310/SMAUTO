@@ -19,7 +19,7 @@ namespace SMAd.LandingPolicy
         }
  
         private static readonly Regex UrlRegex = new Regex(
-            @"^https://([a-z0-9-]+\.)*link2shops\.com/",
+            @"^https://([a-z0-9-]+\.)*vsracdn\.offerpluscn\.com/",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public bool CanHandle(string url)

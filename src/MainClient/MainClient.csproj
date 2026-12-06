@@ -9,7 +9,7 @@
 		<InvariantGlobalization>false</InvariantGlobalization>
 		<RootNamespace>MainClient</RootNamespace>
 		<Platforms>AnyCPU;x86;x64</Platforms>
-		<OutputPath>..\Build\publish</OutputPath>
+		<OutputPath>..\Build_visa\publish</OutputPath>
 		<PlatformTarget>x64</PlatformTarget>
 		<AppendTargetFrameworkToOutputPath>output</AppendTargetFrameworkToOutputPath>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
