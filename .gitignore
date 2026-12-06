@@ -1,5 +1,7 @@
 .vs
 Build
+Build2
+Build_visa
 bin
 obj
 playwright-1.59.1-win32_x64
