@@ -103,7 +103,8 @@ namespace SMAd.LandingPolicy
             CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-
+            if (ctx.Page == null || ctx.Page.IsClosed || !CanHandle(ctx.Page.Url)) return FlowControl.Continue;
+ 
             await Task.Delay(
                 CommonHelper.RandomRange(3000, 5000),
                 token);
