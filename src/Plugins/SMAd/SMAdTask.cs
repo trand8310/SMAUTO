@@ -550,7 +550,6 @@ namespace QTP.Plugins
                 {
                     LandingDispatcher = new LandingPageStrategyDispatcher(new ILandingPageStrategy[]
                     {
-                        new VisaLandingPageStrategy(this),
                         new DefaultLandingPageStrategy(this),
                     })
                 };
@@ -799,7 +798,7 @@ namespace QTP.Plugins
 
                 if (ctx.Config.IsTest)
                 {
-                    entry.FirstPageUrl = "https://visa-h5.offerpluscn.com/applepay?hat_id=20261113&_inst=saas";
+                    entry.FirstPageUrl = "https://bm.lenovo.com.cn/activity/qygpc/office.html";
                 }
 
                 if (string.IsNullOrWhiteSpace(entry.FirstPageUrl))
@@ -1456,7 +1455,7 @@ namespace QTP.Plugins
                                 catch (Exception)
                                 {
 
-                          
+
                                 }
 
                                 return await HandleLandingPageAsync(ctx, token);
@@ -1568,179 +1567,28 @@ namespace QTP.Plugins
         {
             await Task.Delay(CommonHelper.RandomRange(3000, 5000), token);
 
-
-            var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
+            var goods = ctx.Page!.Locator(".cms_draggable_href_component_Body a,.hover-goods-info");
+            var count = await goods.CountAsync();
+            if (count > 0)
             {
-                Name = "接受"
-            });
-
-            if (await CDPHelper.WaitForAsync(acceptButton, 5000))
-            {
-                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                var images = ctx.Page!.Locator(".content-image-card");
-                var applePay = ctx.Page!.Locator(".applepay-card-item-third");
-                int count = await applePay.CountAsync();
-                var elements = new List<ILocator>();
-                for (int i = 0; i < count; i++)
+                var startIndex = Random.Shared.Next(count);
+                for (var offset = 0; offset < count; offset++)
                 {
-                    elements.Add(applePay.Nth(i));
-                }
-                if (await images.CountAsync() == 4)
-                {
-                    elements.Add(images.Nth(1));
-                    elements.Add(images.Nth(2));
-                }
-
-                if (elements.Count() > 0)
-                {
-                    Random.Shared.Shuffle(CollectionsMarshal.AsSpan(elements));
-                    foreach (var item in elements)
+                    var index = (startIndex + offset) % count;
+                    var item = goods.Nth(index);
+                    // 寻找第一个满足条件的节点
+                    if (!await CDPHelper.WaitForAsync(item, 5000))
+                        continue;
+                    await item.ScrollIntoViewIfNeededAsync();
+                    // 只执行一次触发动作
+                    var resultClicked = await ClickAndDetectNavigationAsync(ctx, item, token);
+                    if (resultClicked.Navigated)
                     {
-                        if (await CDPHelper.WaitForAsync(item, 5000))
-                        {
-                            await item.ScrollIntoViewIfNeededAsync();
-                            var resultClicked = await ClickAndDetectNavigationAsync(ctx, item, token);
-                            if (resultClicked.Navigated)
-                            {
-                                var continueButton = ctx.Page!.GetByText("领取优惠", new()
-                                {
-                                    Exact = true
-                                });
-                                if (await CDPHelper.WaitForAsync(continueButton, 5000))
-                                {
-                                    var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-                                    if (result.Navigated)
-                                    {
-
-                                    }
-                                }
-                            }
-
-                        }
+                        // 已发生导航
+                        break;
                     }
                 }
             }
-
-
-
-
-
-
-            #region visa1
-            //if (entry.FirstPageUrl!.StartsWith("https://visa-h5.offerpluscn.com/travel?"))
-            //{
-            //    var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
-            //    {
-            //        Name = "接受"
-            //    });
-            //    if (await CDPHelper.WaitForAsync(acceptButton, 5000))
-            //    {
-            //        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-            //        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-            //        var sectionTitle = ctx.Page!
-            //        .Locator(".section-title-row")
-            //        .Filter(new()
-            //        {
-            //            Has = ctx.Page!
-            //                .Locator(".section-title-main")
-            //                .Filter(new()
-            //                {
-            //                    HasTextRegex = new Regex(@"^机票$")
-            //                })
-            //        });
-
-            //        var firstCard = sectionTitle
-            //            .Locator("xpath=following-sibling::*[1]")
-            //            .Locator(".card-half-item")
-            //            .First;
-
-            //        var resultClicked = await ClickAndDetectNavigationAsync(ctx, firstCard, token);
-            //        if (resultClicked.Navigated)
-            //        {
-            //            await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-            //            // 第二步：立即预订
-            //            var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
-            //            if (await CDPHelper.WaitForAsync(reserveButton, 5000))
-            //            {
-            //                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
-            //                await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-            //                // 第二步：等待二次确认弹窗
-            //                var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
-            //                {
-            //                    Exact = true
-            //                });
-            //                if (await CDPHelper.WaitForAsync(continueButton, 5000))
-            //                {
-            //                    var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-            //                    if (result.Navigated)
-            //                    {
-            //                        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-            //                        var acceptCookies = ctx.Page!.GetByRole(
-            //                            AriaRole.Button,
-            //                            new() { Name = "Accept All Cookies" }
-            //                        );
-            //                        if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
-            //                        {
-            //                            await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
-            //                            await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-            //                        }
-            //                    }
-            //                }
-            //            }
-
-            //        }
-            //    }
-            //}
-            //else
-            //{
-            //    var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
-            //    {
-            //        Name = "接受"
-            //    });
-            //    if (await CDPHelper.WaitForAsync(acceptButton, 5000))
-            //    {
-            //        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-            //        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-            //        // 第二步：立即预定
-            //        var reserveButton = ctx.Page!.GetByText(new Regex(@"^立即预[定订]$"));
-
-            //        if (await CDPHelper.WaitForAsync(reserveButton, 5000))
-            //        {
-            //            await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, reserveButton);
-            //            await Task.Delay(CommonHelper.RandomRange(1200, 2000), token);
-            //            // 第二步：等待二次确认弹窗
-            //            var continueButton = ctx.Page!.GetByText("我已知悉，继续前往", new()
-            //            {
-            //                Exact = true
-            //            });
-            //            if (await CDPHelper.WaitForAsync(continueButton, 5000))
-            //            {
-            //                var result = await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-            //                if (result.Navigated)
-            //                {
-            //                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-            //                    var acceptCookies = ctx.Page!.GetByRole(
-            //                        AriaRole.Button,
-            //                        new() { Name = "Accept All Cookies" }
-            //                    );
-            //                    if (await CDPHelper.WaitForAsync(acceptCookies, 10000))
-            //                    {
-            //                        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptCookies);
-            //                        await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-            //                    }
-            //                }
-            //            }
-            //        }
-            //    }
-            //}
-
-            //var closeButton = ctx.Page!.Locator(".van-popup .van-icon-close").First;
-            //if (await CDPHelper.WaitForAsync(closeButton, 5000))
-            //{
-            //    await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, closeButton);
-            //}
-            #endregion
             await Task.Delay(TimeSpan.FromSeconds(150), token);
 
         }
