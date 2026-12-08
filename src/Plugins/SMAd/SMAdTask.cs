@@ -1404,68 +1404,7 @@ namespace QTP.Plugins
         private async Task<FlowControl> TryExecuteJumpClickAsync(WorkerRunContext ctx, string firstPageUrl, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            //https://visa-h5.offerpluscn.com/travel?h0=__OS__&h1=__IMEI__&h2=__ANDROIDID__&h5=__MAC__&h7=__IDFA__&h8=__OPENUDID__&h49=__OAID__&hat_id=NDgyMTgmNjIxMzU2MSZ8XQ&_inst=saas
-
-
-            var acceptButton = ctx.Page!.GetByRole(AriaRole.Button, new()
-            {
-                Name = "接受"
-            });
-
-            if (await CDPHelper.WaitForAsync(acceptButton, 5000))
-            {
-                await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, acceptButton);
-                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                var images = ctx.Page!.Locator(".content-image-card");
-                var applePay = ctx.Page!.Locator(".applepay-card-item-third");
-                int count = await applePay.CountAsync();
-                var elements = new List<ILocator>();
-                for (int i = 0; i < count; i++)
-                {
-                    elements.Add(applePay.Nth(i));
-                }
-                if (await images.CountAsync() == 4)
-                {
-                    elements.Add(images.Nth(1));
-                    elements.Add(images.Nth(2));
-                }
-
-                if (elements.Count() > 0)
-                {
-                    Random.Shared.Shuffle(CollectionsMarshal.AsSpan(elements));
-                    foreach (var item in elements)
-                    {
-                        if (await CDPHelper.WaitForAsync(item, 5000))
-                        {
-                            await item.ScrollIntoViewIfNeededAsync();
-                            var resultClicked = await ClickAndDetectNavigationAsync(ctx, item, token);
-                            if (resultClicked.Navigated)
-                            {
-                                try
-                                {
-                                    var continueButton = ctx.Page!.GetByText("领取优惠", new()
-                                    {
-                                        Exact = true
-                                    });
-                                    if (await CDPHelper.WaitForAsync(continueButton, 5000))
-                                    {
-                                        await ClickAndDetectNavigationAsync(ctx, continueButton, token);
-                                    }
-                                }
-                                catch (Exception)
-                                {
-
-
-                                }
-
-                                return await HandleLandingPageAsync(ctx, token);
-
-                            }
-
-                        }
-                    }
-                }
-            }
+ 
             return await HandleLandingPageAsync(ctx, token);
         }
 
@@ -1527,11 +1466,6 @@ namespace QTP.Plugins
                 try
                 {
                     LogWriteLine("滑动操作");
-                    var closeButton = ctx.Page!.Locator(".van-popup .van-icon-close").First;
-                    if (await CDPHelper.WaitForAsync(closeButton, 5000))
-                    {
-                        await CDPHelper.MouseClickAsync(ctx.Page!, ctx.CdpSession!, closeButton);
-                    }
                     await ctx.human.BrowseOnceAsync(ctx.Page!, ctx.CdpSession!, token);
                     if ((int)(DateTime.Now - start).TotalMilliseconds >= ctx.Config.SleepMs)
                         break;
