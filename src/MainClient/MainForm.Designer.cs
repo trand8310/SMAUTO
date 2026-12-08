@@ -193,7 +193,7 @@
             // 
             checkBox_IsDetailLog.AutoSize = true;
             checkBox_IsDetailLog.Location = new Point(964, 224);
-            checkBox_IsDetailLog.Margin = new Padding(7, 7, 7, 7);
+            checkBox_IsDetailLog.Margin = new Padding(7);
             checkBox_IsDetailLog.Name = "checkBox_IsDetailLog";
             checkBox_IsDetailLog.Size = new Size(108, 28);
             checkBox_IsDetailLog.TabIndex = 75;
@@ -252,7 +252,7 @@
             // 
             checkBox_IsProxyMode.AutoSize = true;
             checkBox_IsProxyMode.Location = new Point(823, 161);
-            checkBox_IsProxyMode.Margin = new Padding(7, 7, 7, 7);
+            checkBox_IsProxyMode.Margin = new Padding(7);
             checkBox_IsProxyMode.Name = "checkBox_IsProxyMode";
             checkBox_IsProxyMode.Size = new Size(108, 28);
             checkBox_IsProxyMode.TabIndex = 59;
@@ -263,7 +263,7 @@
             // 
             checkBox_IsHiddenMode.AutoSize = true;
             checkBox_IsHiddenMode.Location = new Point(823, 128);
-            checkBox_IsHiddenMode.Margin = new Padding(7, 7, 7, 7);
+            checkBox_IsHiddenMode.Margin = new Padding(7);
             checkBox_IsHiddenMode.Name = "checkBox_IsHiddenMode";
             checkBox_IsHiddenMode.Size = new Size(108, 28);
             checkBox_IsHiddenMode.TabIndex = 58;
@@ -293,7 +293,7 @@
             // 
             buttonClear.ForeColor = Color.Red;
             buttonClear.Location = new Point(825, 71);
-            buttonClear.Margin = new Padding(7, 7, 7, 7);
+            buttonClear.Margin = new Padding(7);
             buttonClear.Name = "buttonClear";
             buttonClear.Size = new Size(57, 37);
             buttonClear.TabIndex = 22;
@@ -410,9 +410,9 @@
             groupBox6.Controls.Add(radioButton_UseLocalDev);
             groupBox6.Controls.Add(radioButton_UseSystemDev);
             groupBox6.Location = new Point(655, 353);
-            groupBox6.Margin = new Padding(7, 7, 7, 7);
+            groupBox6.Margin = new Padding(7);
             groupBox6.Name = "groupBox6";
-            groupBox6.Padding = new Padding(7, 7, 7, 7);
+            groupBox6.Padding = new Padding(7);
             groupBox6.Size = new Size(244, 59);
             groupBox6.TabIndex = 52;
             groupBox6.TabStop = false;
@@ -422,7 +422,7 @@
             // 
             radioButton_UseLocalDev.AutoSize = true;
             radioButton_UseLocalDev.Location = new Point(131, 24);
-            radioButton_UseLocalDev.Margin = new Padding(7, 7, 7, 7);
+            radioButton_UseLocalDev.Margin = new Padding(7);
             radioButton_UseLocalDev.Name = "radioButton_UseLocalDev";
             radioButton_UseLocalDev.Size = new Size(89, 28);
             radioButton_UseLocalDev.TabIndex = 56;
@@ -435,7 +435,7 @@
             radioButton_UseSystemDev.AutoSize = true;
             radioButton_UseSystemDev.Checked = true;
             radioButton_UseSystemDev.Location = new Point(15, 24);
-            radioButton_UseSystemDev.Margin = new Padding(7, 7, 7, 7);
+            radioButton_UseSystemDev.Margin = new Padding(7);
             radioButton_UseSystemDev.Name = "radioButton_UseSystemDev";
             radioButton_UseSystemDev.Size = new Size(89, 28);
             radioButton_UseSystemDev.TabIndex = 54;
@@ -614,7 +614,7 @@
             // 
             button3.ForeColor = Color.Red;
             button3.Location = new Point(882, 71);
-            button3.Margin = new Padding(7, 7, 7, 7);
+            button3.Margin = new Padding(7);
             button3.Name = "button3";
             button3.Size = new Size(57, 37);
             button3.TabIndex = 196;
@@ -626,7 +626,7 @@
             // 
             button2.ForeColor = Color.Red;
             button2.Location = new Point(942, 71);
-            button2.Margin = new Padding(7, 7, 7, 7);
+            button2.Margin = new Padding(7);
             button2.Name = "button2";
             button2.Size = new Size(57, 37);
             button2.TabIndex = 195;
@@ -637,7 +637,7 @@
             // button6
             // 
             button6.Location = new Point(418, 346);
-            button6.Margin = new Padding(5, 5, 5, 5);
+            button6.Margin = new Padding(5);
             button6.Name = "button6";
             button6.Size = new Size(79, 36);
             button6.TabIndex = 193;
@@ -649,7 +649,7 @@
             // 
             checkBox_IsTest.AutoSize = true;
             checkBox_IsTest.Location = new Point(964, 127);
-            checkBox_IsTest.Margin = new Padding(7, 7, 7, 7);
+            checkBox_IsTest.Margin = new Padding(7);
             checkBox_IsTest.Name = "checkBox_IsTest";
             checkBox_IsTest.Size = new Size(108, 28);
             checkBox_IsTest.TabIndex = 186;
@@ -659,7 +659,7 @@
             // btnStartStop
             // 
             btnStartStop.Location = new Point(825, 13);
-            btnStartStop.Margin = new Padding(7, 7, 7, 7);
+            btnStartStop.Margin = new Padding(7);
             btnStartStop.Name = "btnStartStop";
             btnStartStop.Size = new Size(172, 47);
             btnStartStop.TabIndex = 185;
@@ -671,7 +671,7 @@
             // 
             checkBox_PVsTriggerOne.AutoSize = true;
             checkBox_PVsTriggerOne.Location = new Point(163, 434);
-            checkBox_PVsTriggerOne.Margin = new Padding(7, 7, 7, 7);
+            checkBox_PVsTriggerOne.Margin = new Padding(7);
             checkBox_PVsTriggerOne.Name = "checkBox_PVsTriggerOne";
             checkBox_PVsTriggerOne.Size = new Size(240, 28);
             checkBox_PVsTriggerOne.TabIndex = 154;
@@ -682,7 +682,7 @@
             // 
             checkBox_Incognito.AutoSize = true;
             checkBox_Incognito.Location = new Point(964, 192);
-            checkBox_Incognito.Margin = new Padding(7, 7, 7, 7);
+            checkBox_Incognito.Margin = new Padding(7);
             checkBox_Incognito.Name = "checkBox_Incognito";
             checkBox_Incognito.Size = new Size(108, 28);
             checkBox_Incognito.TabIndex = 153;
@@ -713,7 +713,7 @@
             // 
             checkBox_UVsTriggerOne.AutoSize = true;
             checkBox_UVsTriggerOne.Location = new Point(160, 391);
-            checkBox_UVsTriggerOne.Margin = new Padding(7, 7, 7, 7);
+            checkBox_UVsTriggerOne.Margin = new Padding(7);
             checkBox_UVsTriggerOne.Name = "checkBox_UVsTriggerOne";
             checkBox_UVsTriggerOne.Size = new Size(242, 28);
             checkBox_UVsTriggerOne.TabIndex = 149;
@@ -789,7 +789,7 @@
             // 
             checkBox_GetIpInfo.AutoSize = true;
             checkBox_GetIpInfo.Location = new Point(823, 193);
-            checkBox_GetIpInfo.Margin = new Padding(7, 7, 7, 7);
+            checkBox_GetIpInfo.Margin = new Padding(7);
             checkBox_GetIpInfo.Name = "checkBox_GetIpInfo";
             checkBox_GetIpInfo.Size = new Size(124, 28);
             checkBox_GetIpInfo.TabIndex = 130;
@@ -812,7 +812,7 @@
             // 
             checkBox_IsRealIp.AutoSize = true;
             checkBox_IsRealIp.Location = new Point(964, 160);
-            checkBox_IsRealIp.Margin = new Padding(7, 7, 7, 7);
+            checkBox_IsRealIp.Margin = new Padding(7);
             checkBox_IsRealIp.Name = "checkBox_IsRealIp";
             checkBox_IsRealIp.Size = new Size(88, 28);
             checkBox_IsRealIp.TabIndex = 35;
@@ -935,7 +935,7 @@
             Margin = new Padding(7, 6, 7, 6);
             Name = "MainForm";
             StartPosition = FormStartPosition.CenterScreen;
-            Text = "广告测试(Lenovo)-";
+            Text = "广告测试(RealClick)-";
             Load += MainForm_Load;
             ((System.ComponentModel.ISupportInitialize)numericUpDown_MainResetTimeout).EndInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDown_Multiple).EndInit();
