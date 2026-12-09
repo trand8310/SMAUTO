@@ -600,7 +600,7 @@ namespace QTP.Plugins
 
                 await ConfigureContextAsync(ctx, linkedCts.Token);
                 await AttachLifecycleEventsAsync(ctx, linkedCts.Token);
-                _ = CookieConsentMonitor.MonitorAsync(ctx.Context,
+                _ = CookieConsentMonitor.MonitorAsync(ctx.Context, ctx.CdpManager,
                     message => LogWriteLine(message), linkedCts.Token);
 
                 if (ctx.ProxyFailed)
