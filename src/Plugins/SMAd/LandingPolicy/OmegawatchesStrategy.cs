@@ -1,5 +1,4 @@
 ﻿using Microsoft.Playwright;
-using PlaywrightHumanInput;
 using QTP.Common;
 using QTP.Plugins;
 using SMAd.Models;
@@ -33,13 +32,26 @@ namespace SMAd.LandingPolicy
             IPage page,
             CancellationToken token)
         {
-            var button = page
+            var omegaButton = page
                 .Locator("omega-cookies [data-slot='dialog-footer']")
                 .GetByRole(AriaRole.Button, new()
                 {
                     Name = "全部同意",
                     Exact = true
                 });
+
+            var klaroButton = page
+                .Locator("#klaro-cookie-notice")
+                .GetByRole(AriaRole.Button, new()
+                {
+                    Name = "全部同意",
+                    Exact = true
+                });
+
+            var button = omegaButton
+                .Or(klaroButton)
+                .Filter(new() { Visible = true })
+                .First;
 
             try
             {

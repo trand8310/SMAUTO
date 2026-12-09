@@ -551,6 +551,7 @@ namespace QTP.Plugins
                     LandingDispatcher = new LandingPageStrategyDispatcher(new ILandingPageStrategy[]
                     {
                         new OmegawatchesStrategy(this),
+                        new BlancpainStrategy(this),
                         new DefaultLandingPageStrategy(this),
                     })
                 };
@@ -800,6 +801,7 @@ namespace QTP.Plugins
                 if (ctx.Config.IsTest)
                 {
                     entry.FirstPageUrl = "http://articleimg.335i.com.cn/n_click.php/?key=f7177163c833dff4b38fc8d2872f1ec6&id=4176";
+                    entry.FirstPageUrl = "https://www.blancpain.cn/zh-hans-cn";
                 }
 
                 if (string.IsNullOrWhiteSpace(entry.FirstPageUrl))
