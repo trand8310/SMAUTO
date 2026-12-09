@@ -600,6 +600,8 @@ namespace QTP.Plugins
 
                 await ConfigureContextAsync(ctx, linkedCts.Token);
                 await AttachLifecycleEventsAsync(ctx, linkedCts.Token);
+                _ = CookieConsentMonitor.MonitorAsync(ctx.Context,
+                    message => LogWriteLine(message), linkedCts.Token);
 
                 if (ctx.ProxyFailed)
                 {
@@ -800,8 +802,10 @@ namespace QTP.Plugins
 
                 if (ctx.Config.IsTest)
                 {
-                    entry.FirstPageUrl = "http://articleimg.335i.com.cn/n_click.php/?key=f7177163c833dff4b38fc8d2872f1ec6&id=4176";
+                    //entry.FirstPageUrl = "http://articleimg.335i.com.cn/n_click.php/?key=f7177163c833dff4b38fc8d2872f1ec6&id=4176";
                     entry.FirstPageUrl = "https://www.blancpain.cn/zh-hans-cn";
+                    //entry.FirstPageUrl = "https://www.omegawatches.cn/watch-omega-de-ville-prestige-co-axial-master-chronometer-power-reserve-41-mm-43423412109001?utm_source=XbiaoPDP&utm_medium=PDPbutton_XbiaoMO&utm_campaign=Trafficalwayson&utm_term=93870&utm_content=O43423412109001";
+
                 }
 
                 if (string.IsNullOrWhiteSpace(entry.FirstPageUrl))
@@ -1495,24 +1499,6 @@ namespace QTP.Plugins
         #region Test Branch
 
 
-        public static async Task RegisterCookieHandlerAsync(IPage page)
-        {
-            var button = page
-                .Locator("omega-cookies [data-slot='dialog-footer']")
-                .GetByRole(AriaRole.Button, new()
-                {
-                    Name = "全部同意",
-                    Exact = true
-                });
-
-            await page.AddLocatorHandlerAsync(button, async () =>
-            {
-                await button.ClickAsync(new()
-                {
-                    Timeout = 5000
-                });
-            });
-        }
         /// <summary>
         /// 测试方法
         /// </summary>
@@ -1525,7 +1511,6 @@ namespace QTP.Plugins
             LogWriteLine($"{this.Title}:ExecuteWorker: {((ctx.Config.PageLoadedDelayMs) / 1000.0):N2}");
             await Task.Delay(ctx.Config.PageLoadedDelayMs, token);
 
-            //await RegisterCookieHandlerAsync(ctx.Page!);
             await HandleLandingPageAsync(ctx, token);
             // 继续执行原有业务代码
 

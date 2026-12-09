@@ -41,7 +41,8 @@ namespace PlaywrightHumanInput
         {
             request ??= new HumanTouchRequest();
             Validate(page, cdp);
-            if (page.ViewportSize == null) return null;
+            var viewport = await GetViewportSizeAsync(page);
+            if (viewport.Width < 12 || viewport.Height < 12) return null;
 
             await _dispatcher.EnableAsync(page, cdp, Session.DeviceProfile);
 
@@ -53,7 +54,7 @@ namespace PlaywrightHumanInput
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                plan = _planner.Plan(Session, page.ViewportSize.Width, page.ViewportSize.Height, request);
+                plan = _planner.Plan(Session, viewport.Width, viewport.Height, request);
                 if (!request.CheckScrollableBeforeSwipe)
                     break;
 
@@ -210,7 +211,16 @@ namespace PlaywrightHumanInput
             CancellationToken cancellationToken)
         {
             Validate(page, cdp);
-            if (page.ViewportSize == null || rect.Width < 12 || rect.Height < 12) return null;
+            var viewport = await GetViewportSizeAsync(page);
+            if (viewport.Width <= 12 || viewport.Height <= 12) return null;
+
+            var left = Math.Max(0, rect.Left);
+            var top = Math.Max(0, rect.Top);
+            var right = Math.Min(viewport.Width, rect.Right);
+            var bottom = Math.Min(viewport.Height, rect.Bottom);
+            var width = right - left;
+            var height = bottom - top;
+            if (width <= 12 || height <= 12) return null;
 
             int safe = 6;
             var r = Session.Random;
@@ -219,31 +229,31 @@ namespace PlaywrightHumanInput
 
             if (horizontal)
             {
-                startY = Math.Clamp(RandomMath.TruncatedNormal(r, rect.CenterY, rect.Height * 0.07, rect.Top + safe, rect.Bottom - safe), safe, page.ViewportSize.Height - safe);
+                startY = Math.Clamp(RandomMath.TruncatedNormal(r, top + height / 2, height * 0.07, top + safe, bottom - safe), safe, viewport.Height - safe);
                 if (request.Direction == HumanSwipeDirection.Left)
                 {
-                    startX = rect.Left + rect.Width * RandomMath.NextDouble(r, 0.70, 0.86);
-                    endX = rect.Left + rect.Width * RandomMath.NextDouble(r, 0.18, 0.36);
+                    startX = left + width * RandomMath.NextDouble(r, 0.70, 0.86);
+                    endX = left + width * RandomMath.NextDouble(r, 0.18, 0.36);
                 }
                 else
                 {
-                    startX = rect.Left + rect.Width * RandomMath.NextDouble(r, 0.14, 0.30);
-                    endX = rect.Left + rect.Width * RandomMath.NextDouble(r, 0.64, 0.82);
+                    startX = left + width * RandomMath.NextDouble(r, 0.14, 0.30);
+                    endX = left + width * RandomMath.NextDouble(r, 0.64, 0.82);
                 }
                 endY = startY + RandomMath.Normal(r, 0, 2.5);
             }
             else
             {
-                startX = Math.Clamp(RandomMath.TruncatedNormal(r, rect.CenterX, rect.Width * 0.07, rect.Left + safe, rect.Right - safe), safe, page.ViewportSize.Width - safe);
+                startX = Math.Clamp(RandomMath.TruncatedNormal(r, left + width / 2, width * 0.07, left + safe, right - safe), safe, viewport.Width - safe);
                 if (request.Direction == HumanSwipeDirection.Up)
                 {
-                    startY = rect.Top + rect.Height * RandomMath.NextDouble(r, 0.68, 0.86);
-                    endY = rect.Top + rect.Height * RandomMath.NextDouble(r, 0.16, 0.34);
+                    startY = top + height * RandomMath.NextDouble(r, 0.68, 0.86);
+                    endY = top + height * RandomMath.NextDouble(r, 0.16, 0.34);
                 }
                 else
                 {
-                    startY = rect.Top + rect.Height * RandomMath.NextDouble(r, 0.14, 0.30);
-                    endY = rect.Top + rect.Height * RandomMath.NextDouble(r, 0.66, 0.84);
+                    startY = top + height * RandomMath.NextDouble(r, 0.14, 0.30);
+                    endY = top + height * RandomMath.NextDouble(r, 0.66, 0.84);
                 }
                 endX = startX + RandomMath.Normal(r, 0, 2.5);
             }
@@ -255,6 +265,15 @@ namespace PlaywrightHumanInput
             request.CheckScrollableBeforeSwipe = false;
             request.VerifyScrollChanged = false;
             return await SwipeAsync(page, cdp, request, cancellationToken);
+        }
+
+        private static async Task<(int Width, int Height)> GetViewportSizeAsync(IPage page)
+        {
+            if (page.ViewportSize is { } viewport)
+                return (viewport.Width, viewport.Height);
+
+            var size = await page.EvaluateAsync<int[]>("() => [innerWidth, innerHeight]");
+            return (size[0], size[1]);
         }
 
         private static HumanSwipeTrace BuildTrace(GesturePlan plan, IReadOnlyList<TouchSample> samples, bool moved)

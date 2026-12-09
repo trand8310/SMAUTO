@@ -692,23 +692,30 @@ namespace QTP.Common
             if (page == null || page.IsClosed || client == null || locator == null)
                 return false;
 
+            bool touchStarted = false;
             try
             {
-                await locator.ScrollIntoViewIfNeededAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+                await locator.ScrollIntoViewIfNeededAsync(new() { Timeout = 3000 });
 
                 var box = await locator.BoundingBoxAsync();
                 if (box == null || box.Width <= 2 || box.Height <= 2)
                     return false;
 
                 var viewport = page.ViewportSize;
-                if (viewport == null || viewport.Width <= 2 || viewport.Height <= 2)
+                var size = viewport == null
+                    ? await page.EvaluateAsync<int[]>("() => [innerWidth, innerHeight]")
+                    : new[] { viewport.Width, viewport.Height };
+                var viewportWidth = size[0];
+                var viewportHeight = size[1];
+                if (viewportWidth <= 2 || viewportHeight <= 2)
                     return false;
 
                 // 与视口无交集，直接返回
                 var visibleLeft = Math.Max(0, box.X);
                 var visibleTop = Math.Max(0, box.Y);
-                var visibleRight = Math.Min(viewport.Width, box.X + box.Width);
-                var visibleBottom = Math.Min(viewport.Height, box.Y + box.Height);
+                var visibleRight = Math.Min(viewportWidth, box.X + box.Width);
+                var visibleBottom = Math.Min(viewportHeight, box.Y + box.Height);
 
                 var visibleWidth = visibleRight - visibleLeft;
                 var visibleHeight = visibleBottom - visibleTop;
@@ -728,16 +735,35 @@ namespace QTP.Common
                     insetPercentMax / 100.0);
 
                 // 保底限制在视口内
-                x = Math.Clamp(x, 1, viewport.Width - 1);
-                y = Math.Clamp(y, 1, viewport.Height - 1);
+                x = Math.Clamp(x, 1, viewportWidth - 1);
+                y = Math.Clamp(y, 1, viewportHeight - 1);
+
+                if (!await locator.EvaluateAsync<bool>(
+                    """
+                    (element, [x, y]) => {
+                        for (let root = document; root;) {
+                            const hit = root.elementFromPoint(x, y);
+                            if (hit && element.contains(hit)) return true;
+                            const nested = hit?.shadowRoot;
+                            if (!nested || nested === root) return false;
+                            root = nested;
+                        }
+                        return false;
+                    }
+                    """,
+                    new[] { x, y }, new() { Timeout = 3000 }))
+                {
+                    return false;
+                }
 
                 // 轻微移动，模拟真人 tap
                 double moveX = x + rnd.Next(-2, 3);
                 double moveY = y + rnd.Next(-2, 3);
 
-                moveX = Math.Clamp(moveX, 1, viewport.Width - 1);
-                moveY = Math.Clamp(moveY, 1, viewport.Height - 1);
+                moveX = Math.Clamp(moveX, 1, viewportWidth - 1);
+                moveY = Math.Clamp(moveY, 1, viewportHeight - 1);
 
+                cancellationToken.ThrowIfCancellationRequested();
                 await client.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
                 {
                     ["type"] = "touchStart",
@@ -755,6 +781,7 @@ namespace QTP.Common
                     },
                     ["modifiers"] = 0
                 });
+                touchStarted = true;
 
                 await Task.Delay(rnd.Next(minHoldMs, maxHoldMs + 1), cancellationToken);
 
@@ -781,12 +808,14 @@ namespace QTP.Common
                     await Task.Delay(rnd.Next(minMoveDelayMs, maxMoveDelayMs + 1), cancellationToken);
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 await client.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
                 {
                     ["type"] = "touchEnd",
                     ["touchPoints"] = Array.Empty<object>(),
                     ["modifiers"] = 0
                 });
+                touchStarted = false;
 
                 await Task.Delay(rnd.Next(minPostDelayMs, maxPostDelayMs + 1), cancellationToken);
                 return true;
@@ -798,6 +827,24 @@ namespace QTP.Common
             catch
             {
                 return false;
+            }
+            finally
+            {
+                if (touchStarted)
+                {
+                    try
+                    {
+                        await client.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
+                        {
+                            ["type"] = "touchCancel",
+                            ["touchPoints"] = Array.Empty<object>()
+                        });
+                    }
+                    catch (PlaywrightException)
+                    {
+                        // 页面已关闭或浏览器已断开。
+                    }
+                }
             }
         }
 
