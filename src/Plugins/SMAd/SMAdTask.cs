@@ -805,7 +805,7 @@ namespace QTP.Plugins
                     //entry.FirstPageUrl = "http://articleimg.335i.com.cn/n_click.php/?key=f7177163c833dff4b38fc8d2872f1ec6&id=4176";
                     entry.FirstPageUrl = "https://www.blancpain.cn/zh-hans-cn";
                     //entry.FirstPageUrl = "https://www.omegawatches.cn/watch-omega-de-ville-prestige-co-axial-master-chronometer-power-reserve-41-mm-43423412109001?utm_source=XbiaoPDP&utm_medium=PDPbutton_XbiaoMO&utm_campaign=Trafficalwayson&utm_term=93870&utm_content=O43423412109001";
-
+                    entry.FirstPageUrl = "http://articleimg.335i.com.cn/n_click.php/?key=c9f0f895fb98ab9159f51fd0297e236d&id=7564";
                 }
 
                 if (string.IsNullOrWhiteSpace(entry.FirstPageUrl))

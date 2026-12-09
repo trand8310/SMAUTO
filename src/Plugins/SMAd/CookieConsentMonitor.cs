@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using QTP.Common;
 
 namespace SMAd;
 
@@ -62,6 +63,12 @@ internal static class CookieConsentMonitor
                 return;
 
             token.ThrowIfCancellationRequested();
+
+            //CDPHelper.MouseClickAsync(page,cdpSession)
+
+ 
+
+
             var clicked = await button.EvaluateAsync<bool>(
                 """
                 button => {
