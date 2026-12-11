@@ -19,6 +19,10 @@ internal static class CookieConsentMonitor
         "#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, " +
         ".cky-btn-accept, #didomi-notice-agree-button";
 
+    private static readonly Regex CookieDialogNames = new(
+        @"^Cookies?\s*(?:声明|设置|偏好(?:设置)?|政策|Consent|Settings|Preferences|Notice|Statement|Policy)$",
+        RegexOptions.IgnoreCase);
+
     private static readonly Regex AcceptNames = new(
         @"^(?:全部同意|同意全部|全部接受|接受全部|全部允许|允许全部|(?:同意|接受|允许)所有(?:的?\s*Cookies?)?|Accept(?:\s+(?:all(?:\s+cookies?)?|cookies?))?|Allow all(?:\s+cookies?)?|Agree to all(?:\s+cookies?)?)$",
         RegexOptions.IgnoreCase);
@@ -33,13 +37,13 @@ internal static class CookieConsentMonitor
             do
             {
                 token.ThrowIfCancellationRequested();
-                foreach (var page in context.Pages)
+                foreach (var page in Snapshot(() => context.Pages))
                 {
                     token.ThrowIfCancellationRequested();
                     if (page.IsClosed)
                         continue;
 
-                    foreach (var frame in page.Frames)
+                    foreach (var frame in Snapshot(() => page.Frames))
                         await CheckFrameAsync(page, frame, sessions, log, token);
                 }
             }
@@ -52,6 +56,19 @@ internal static class CookieConsentMonitor
         {
             if (!token.IsCancellationRequested)
                 log($"Cookie 监听任务结束：{ex.Message.Split('\n')[0]}");
+        }
+    }
+
+    private static T[] Snapshot<T>(Func<IReadOnlyList<T>> read)
+    {
+        try
+        {
+            return read().ToArray();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            // Playwright 可能正添加或移除页面、框架，下次扫描再读取。
+            return [];
         }
     }
 
@@ -137,7 +154,8 @@ internal static class CookieConsentMonitor
 
     private static ILocator GetAcceptButton(IFrame frame)
     {
-        var banner = frame.Locator(BannerSelectors);
+        var banner = frame.Locator(BannerSelectors)
+            .Or(frame.GetByRole(AriaRole.Dialog, new() { NameRegex = CookieDialogNames }));
         return banner.GetByRole(AriaRole.Button, new() { NameRegex = AcceptNames })
             .Or(banner.Locator(AcceptSelectors))
             .Filter(new() { Visible = true })

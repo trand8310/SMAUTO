@@ -39,6 +39,8 @@ namespace SMAd.LandingPolicy
                 : null;
         }
 
+        //https://www.omegawatches.cn/watches/constellation/constellation/catalog?filter_suggestion=11871
+
         private static bool IsOmegaUrl(string url) => GetOmegaUri(url) != null;
 
         public bool CanHandle(string url) => IsOmegaUrl(url);

@@ -808,6 +808,8 @@ namespace QTP.Plugins
                     //entry.FirstPageUrl = "https://www.omegawatches.cn/watch-omega-de-ville-prestige-co-axial-master-chronometer-power-reserve-41-mm-43423412109001?utm_source=XbiaoPDP&utm_medium=PDPbutton_XbiaoMO&utm_campaign=Trafficalwayson&utm_term=93870&utm_content=O43423412109001";
                     //entry.FirstPageUrl = "http://articleimg.335i.com.cn/n_click.php/?key=c9f0f895fb98ab9159f51fd0297e236d&id=7564";
                     entry.FirstPageUrl = "https://www.patek.com/zh/%E6%97%B6%E8%AE%A1%E7%B3%BB%E5%88%97/gondolo-ladies-first";
+                    entry.FirstPageUrl = "https://www.omegawatches.cn/watches/constellation/constellation/catalog?filter_suggestion=11871&utm_source=xbiao&utm_medium=display&utm_campaign=2026trafficalwayson&utm_content=co87&utm_term=mo-watchbanklist_topbanner";
+
 
 
                 }
