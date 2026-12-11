@@ -1,6 +1,6 @@
-﻿
 
-namespace SMAd.PlaywrightHumanInput
+
+namespace SMAd
 {
     using Newtonsoft.Json.Linq;
     using System.Security.Cryptography;
