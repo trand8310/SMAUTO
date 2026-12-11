@@ -4,6 +4,7 @@ Build2
 Build_visa
 bin
 obj
+test
 playwright-1.59.1-win32_x64
 SMMonitorAgent
 *.zip

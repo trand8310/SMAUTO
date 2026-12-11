@@ -16,8 +16,8 @@
 
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Libraries\HumanTouchP2_Enhanced\HumanTouchP2.Enhanced.csproj" />
     <ProjectReference Include="..\..\Libraries\QTP.Common\QTP.Common.csproj" />
+    <ProjectReference Include="C:\Users\Administrator\Desktop\HumanTouchP3\HumanTouchP3.csproj" />
   </ItemGroup>
 
 	<Target Name="PostBuild" AfterTargets="PostBuildEvent">

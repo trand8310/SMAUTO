@@ -1,6 +1,6 @@
 ﻿using System.Text.RegularExpressions;
+using HumanTouchP3.Input;
 using Microsoft.Playwright;
-using PlaywrightHumanInput;
 using QTP.Common;
 using QTP.Plugins;
 using SMAd.Models;

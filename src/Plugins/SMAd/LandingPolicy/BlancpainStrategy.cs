@@ -1,5 +1,5 @@
-﻿using Microsoft.Playwright;
-using PlaywrightHumanInput;
+﻿using HumanTouchP3.Input;
+using Microsoft.Playwright;
 using QTP.Common;
 using QTP.Plugins;
 using SMAd.Models;

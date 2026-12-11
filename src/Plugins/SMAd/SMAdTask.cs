@@ -1,7 +1,6 @@
-﻿using Microsoft.Extensions.Options;
+﻿using HumanTouchP3.Input;
 using Microsoft.Playwright;
 using Newtonsoft.Json.Linq;
-using PlaywrightHumanInput;
 using QTP.Common;
 using QTP.Common.Infrastructure;
 using QTP.Common.Models;
@@ -9,14 +8,6 @@ using QTP.Common.Win32;
 using SMAd;
 using SMAd.LandingPolicy;
 using SMAd.Models;
-using SMAd.PlaywrightHumanInput;
-using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics.Arm;
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
 
 namespace QTP.Plugins
 {

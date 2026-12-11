@@ -19,6 +19,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HumanTouchP2", "Libraries\H
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HumanTouchP2.Enhanced", "Libraries\HumanTouchP2_Enhanced\HumanTouchP2.Enhanced.csproj", "{3B0E2D8A-7F10-859E-8D0D-EDDCE4D24088}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HumanTouchP3", "C:\Users\Administrator\Desktop\HumanTouchP3\HumanTouchP3.csproj", "{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -89,6 +91,18 @@ Global
 		{3B0E2D8A-7F10-859E-8D0D-EDDCE4D24088}.Release|x64.Build.0 = Release|Any CPU
 		{3B0E2D8A-7F10-859E-8D0D-EDDCE4D24088}.Release|x86.ActiveCfg = Release|Any CPU
 		{3B0E2D8A-7F10-859E-8D0D-EDDCE4D24088}.Release|x86.Build.0 = Release|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Debug|x64.Build.0 = Debug|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Debug|x86.Build.0 = Debug|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Release|x64.ActiveCfg = Release|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Release|x64.Build.0 = Release|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Release|x86.ActiveCfg = Release|Any CPU
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -101,6 +115,7 @@ Global
 		{0BE72D41-73E3-479C-8878-369CED2659AF} = {22469C0E-F1D1-451D-81B6-4B61F8B915B3}
 		{99EB7ADA-7C29-A26F-3650-9B31EFC0BF73} = {313802D3-8A47-4D99-87C1-3EFD3836029A}
 		{3B0E2D8A-7F10-859E-8D0D-EDDCE4D24088} = {313802D3-8A47-4D99-87C1-3EFD3836029A}
+		{F41794B5-DC74-AF1D-9418-E3C36D3B80C2} = {313802D3-8A47-4D99-87C1-3EFD3836029A}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {B7D0790A-188F-4572-B3FF-C5D50CD8E09C}
