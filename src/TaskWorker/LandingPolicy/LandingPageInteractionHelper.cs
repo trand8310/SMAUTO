@@ -358,12 +358,41 @@ internal static class LandingPageInteractionHelper
         return host == "login.m.taobao.com"
             || host == "havanalogin.taobao.com"
             || host == "login.taobao.com"
+            || host == "passport.taobao.com"
+            || host == "login.1688.com"
+            || host == "login.m.1688.com"
+            || host == "passport.1688.com"
+            || host == "passport.alibaba.com"
+            || host == "login.alibaba.com"
             || host == "plogin.m.jd.com"
             || host == "passport.jd.com"
             || host == "passport.baidu.com"
             || host == "wappass.baidu.com"
-            || (host.Contains("1688.com") && url.Contains("_tmd_", StringComparison.OrdinalIgnoreCase) && url.Contains("punish?x5secdata", StringComparison.OrdinalIgnoreCase))
+            || (host.EndsWith("1688.com", StringComparison.Ordinal)
+                && (url.Contains("punish?x5secdata", StringComparison.OrdinalIgnoreCase)
+                    || (url.Contains("_tmd_", StringComparison.OrdinalIgnoreCase) && url.Contains("punish", StringComparison.OrdinalIgnoreCase))))
             || path.Contains("/login")
             || path.Contains("/passport");
+    }
+
+    /// <summary>
+    /// 协议/规则/法律声明等只读文本页：这类页面来自登录或协议链接的误跳转，不应再被策略点击任何控件。
+    /// </summary>
+    internal static bool IsLegalOrAgreementUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+        var host = uri.Host.ToLowerInvariant();
+        var path = uri.AbsolutePath.ToLowerInvariant();
+        return host == "terms.alicdn.com"
+            || host == "terms.taobao.com"
+            || host == "terms.1688.com"
+            || host == "rulechannel.1688.com"
+            || host == "rulechannel.taobao.com"
+            || host == "rules.taobao.com"
+            || (host.EndsWith("1688.com", StringComparison.Ordinal)
+                && (path.Contains("/legal") || path.Contains("/agreement") || path.Contains("/rule")))
+            || (host.EndsWith("taobao.com", StringComparison.Ordinal)
+                && (path.Contains("/legal") || path.Contains("/agreement")));
     }
 }

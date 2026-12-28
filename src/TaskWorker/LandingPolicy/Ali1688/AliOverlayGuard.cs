@@ -32,6 +32,14 @@ namespace TaskWorker.LandingPolicy
                             if (page.IsClosed)
                                 continue;
 
+                            // 只处理 1688 页面上的 App 唤端弹层。点击落地页候选后可能跳转到
+                            // havanalogin.taobao.com 登录页或 terms.alicdn.com 协议页，这些页面上的
+                            // “关闭”样式元素并不是询盘弹层，继续后台点击会误触登录/协议链接。
+                            if (!Is1688Host(page.Url)
+                                || LandingPageInteractionHelper.IsAuthOrChallengeUrl(page.Url)
+                                || LandingPageInteractionHelper.IsLegalOrAgreementUrl(page.Url))
+                                continue;
+
                             var closeBtn = page.Locator(AliAppDownloadModalCloseSelector);
                             var closeBtnCount = await closeBtn.CountAsync();
                             if (closeBtnCount <= 0)
@@ -78,6 +86,13 @@ namespace TaskWorker.LandingPolicy
                     Interlocked.Exchange(ref ctx.PageElementGuardStarted, 0);
                 }
             }, token);
+        }
+
+        private static bool Is1688Host(string? url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+            var host = uri.Host.ToLowerInvariant();
+            return host == "1688.com" || host.EndsWith(".1688.com", StringComparison.Ordinal);
         }
     }
 }

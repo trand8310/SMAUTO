@@ -154,8 +154,35 @@ namespace TaskWorker.Workflow
                 ctx.RecordStage("等待入口页面加载延时");
                 ctx.Operator.Log($"{events.Title}:入口页面加载后等待: {((ctx.Config.PageLoadedDelayMs) / 1000.0):N2}秒");
                 var delayClock = System.Diagnostics.Stopwatch.StartNew();
-                try { await Task.Delay(Math.Max(0, ctx.Config.PageLoadedDelayMs), token); }
-                finally { ctx.Operator.Log($"Entry phase: executionId={ctx.Config.UniqueId}, pv={ctx.PvIndex}, phase=post_load_delay, plannedMs={ctx.Config.PageLoadedDelayMs}, elapsedMs={delayClock.ElapsedMilliseconds}"); }
+                var plannedDelayMs = Math.Max(0, ctx.Config.PageLoadedDelayMs);
+                var earlyStableEmpty = false;
+                try
+                {
+                    // 已知空占位页（稳定、无真实广告内容）无需等满 8~15 秒：准备完成后连续采样确认即可提前结束延时，
+                    // 随后正常走广告检测与无广告快速完成。未命中空占位特征时严格等满配置时长，不缩短普通页面的加载等待。
+                    while (delayClock.ElapsedMilliseconds < plannedDelayMs)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var remaining = plannedDelayMs - (int)delayClock.ElapsedMilliseconds;
+                        if (remaining <= 0) break;
+                        await Task.Delay(Math.Min(500, remaining), token);
+                        if (delayClock.ElapsedMilliseconds < 900 || ctx.EntryAdObserved) continue;
+                        var delayBinding = ctx.ActivePage;
+                        if (delayBinding == null || delayBinding.Page.IsClosed) continue;
+                        if (await TaskWorker.PageActions.SearchAdMarkerDetector.IsStableEmptyPlaceholderAsync(
+                                delayBinding.Page, () => ReferenceEquals(ctx.ActivePage, delayBinding), token))
+                        {
+                            earlyStableEmpty = true;
+                            break;
+                        }
+                    }
+                }
+                finally
+                {
+                    ctx.Operator.Log($"Entry phase: executionId={ctx.Config.UniqueId}, pv={ctx.PvIndex}, phase=post_load_delay, plannedMs={ctx.Config.PageLoadedDelayMs}, elapsedMs={delayClock.ElapsedMilliseconds}, earlyStableEmpty={earlyStableEmpty}");
+                    if (earlyStableEmpty)
+                        ctx.Operator.Log($"入口页已稳定且无广告内容(空占位页)，提前结束加载后等待: {delayClock.ElapsedMilliseconds}ms / {plannedDelayMs}ms");
+                }
             }
 
             token.ThrowIfCancellationRequested();
@@ -168,6 +195,17 @@ namespace TaskWorker.Workflow
             if (ctx.Browser == null || !ctx.Browser.IsConnected)
             {
                 ctx.Operator.Log($"{events.Title}:RunMainFlow: 广告检测前 Browser已断开");
+                return FlowControl.NextPv;
+            }
+
+            // 入口(神马搜索等)返回风控/滑块/验证码页时，页面文本可能不含广告标记，不能按“确认无广告”快速完成。
+            var entryRisk = await RiskChallengeDetector.InspectAsync(ctx.Page, token);
+            if (entryRisk is { IsChallenge: true })
+            {
+                RiskDiagnosticRecorder.Record(ctx, entryRisk, "entry");
+                var env = entryRisk.BrowserEnv;
+                ctx.Operator.Log($"入口页风控检测: kind={entryRisk.Kind}, 证据={string.Join("|", entryRisk.Evidence)}, 风险SDK={string.Join(",", entryRisk.RiskSdks)}, 风险脚本={string.Join(",", entryRisk.RiskScripts.Take(5))}, webdriver={env["webdriver"]}, cdcKeys={env["cdcKeys"]}");
+                ctx.LastFailureReason = "入口页触发风控/验证: " + entryRisk.Kind;
                 return FlowControl.NextPv;
             }
 

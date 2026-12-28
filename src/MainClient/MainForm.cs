@@ -1850,7 +1850,7 @@ namespace MainClient
         {
             var executionId = Guid.NewGuid().ToString("D");
             LogWriteLine(
-                $"提交任务:{ctx.TaskTitle}[{ctx.TaskId}_{consumerId}_s{consumerId}_{uvIndex + 1}],os={ctx.OS},proxy={ctx.ProxyServer ?? "False"},realIp={ctx.RealIp},uv={ctx.TotalUV}/{uvIndex + 1}");
+                $"提交任务:{ctx.TaskTitle}[{ctx.TaskId}_{consumerId}_s{consumerId}_{uvIndex + 1}],os={ctx.OS},proxy={ctx.ProxyServer ?? "False"},realIp={ctx.RealIp},uv={ctx.TotalUV}/{uvIndex + 1},pv={ctx.TotalPV}(配置={_appSettings.PVOverride})");
 
             var result = await _taskWorkerExecutor.ExecuteAsync(executionId, args, token, e => LogWriteLine(e), playwrightProvider);
             Interlocked.Add(ref _adPages, result.AdPages);

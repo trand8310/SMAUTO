@@ -1,4 +1,4 @@
-﻿
+
 using Newtonsoft.Json;
 using QTP.Common.Infrastructure;
 
@@ -22,7 +22,8 @@ namespace MainClient
                 appSettings.PageloadedDelay = "8-12";
                 appSettings.PageLoadingTimeout = 20;
                 appSettings.Multiple = 1;
-                appSettings.PVOverride = "1";
+                // 新配置默认每次任务在 1-3 个 PV 之间随机抽样，而不是固定单个值。
+                appSettings.PVOverride = "1-3";
                 appSettings.UVOverride = "1";
                 appSettings.UVsTriggerOne = true;
                 appSettings.PVsTriggerOne = true;

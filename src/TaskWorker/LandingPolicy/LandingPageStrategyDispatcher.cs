@@ -1,4 +1,5 @@
 using TaskWorker.Models;
+using TaskWorker.Diagnostics;
 
 namespace TaskWorker.LandingPolicy
 {
@@ -13,6 +14,9 @@ namespace TaskWorker.LandingPolicy
 
         internal static LandingPageStrategyDispatcher CreateDefault(AliRecommendations recommendations) => new(
         [
+            new ReadOnlyBoundaryLandingPageStrategy(),
+            new AabcxLandingPageStrategy(),
+            new HuaweiDeveloperLandingPageStrategy(),
             new UMobLandingPageStrategy(),
             new AiSiteLandingPageStrategy(),
             new AiStudyLandingPageStrategy(),
@@ -38,6 +42,19 @@ namespace TaskWorker.LandingPolicy
             ctx.Config.LinkedCts.Token.ThrowIfCancellationRequested();
             if (ctx.Page is not { IsClosed: false } page)
                 return new(null, FlowControl.Continue, LandingStatus.Unavailable);
+
+            // 风控/验证页只做只读识别与诊断，不进入任何站点动作；有风险 SDK/脚本的落地页同样记录浏览器环境快照。
+            var risk = await RiskChallengeDetector.InspectAsync(page, token);
+            if (risk is { IsChallenge: true })
+            {
+                RiskDiagnosticRecorder.Record(ctx, risk, "landing");
+                var env = risk.BrowserEnv;
+                ctx.Operator.Log($"落地页风控拦截: kind={risk.Kind}, 证据={string.Join("|", risk.Evidence)}, 风险SDK={string.Join(",", risk.RiskSdks)}, webdriver={env["webdriver"]}, 跳过全部页面动作");
+                return new LandingPageResult("RiskChallengeGate", FlowControl.Continue, LandingStatus.Skipped, null);
+            }
+            if (risk != null && (risk.RiskSdks.Count > 0 || risk.RiskScripts.Count > 0))
+                RiskDiagnosticRecorder.Record(ctx, risk, "landing");
+
             var strategy = Resolve(page.Url);
             if (strategy == null) return new(null, FlowControl.Continue, LandingStatus.NotMatched);
 

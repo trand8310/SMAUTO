@@ -118,7 +118,28 @@ namespace TaskWorker.Workflow
             var page = ctx.Page;
             if (page == null || page.IsClosed || ctx.TriggerDownloadSign > 0) return;
             var url = page.Url;
-            if (LandingPageInteractionHelper.IsAuthOrChallengeUrl(url)) return;
+            if (LandingPageInteractionHelper.IsAuthOrChallengeUrl(url))
+            {
+                ctx.Operator.Log("二跳边界保护: 落入登录/验证页，跳过一切点击");
+                return;
+            }
+            if (LandingPageInteractionHelper.IsLegalOrAgreementUrl(url))
+            {
+                ctx.Operator.Log("二跳边界保护: 落入协议/条款页，只读停留，不追加点击");
+                return;
+            }
+
+            // 0) 已按域名定制的二跳落地页：叮咚聚合下载页、华为开发者官方活动页。
+            if (AabcxLandingPageStrategy.IsLandingUrl(url))
+            {
+                await new AabcxLandingPageStrategy().HandleAsync(ctx, token);
+                return;
+            }
+            if (HuaweiDeveloperLandingPageStrategy.IsDeveloperHost(url))
+            {
+                await new HuaweiDeveloperLandingPageStrategy().HandleAsync(ctx, token);
+                return;
+            }
 
             // 1) 二跳落到独立客服对话页（商桥/爱番番/53KF/快商通/美洽等）或嵌入式客服页
             if (CustomerServiceLandingPageStrategy.IsKnownCustomerServiceUrl(url))
