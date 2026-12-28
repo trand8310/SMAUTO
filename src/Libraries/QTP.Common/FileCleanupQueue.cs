@@ -69,11 +69,11 @@ namespace QTP.Common
                         switch (item.Type)
                         {
                             case CleanupItemType.File:
-                                await DeleteFileWithRetryAsync(item.Path);
+                                await DeleteFileWithRetryAsync(item.Path, token);
                                 break;
 
                             case CleanupItemType.Directory:
-                                await DeleteDirectoryWithRetryAsync(item.Path);
+                                await DeleteDirectoryWithRetryAsync(item.Path, token);
                                 break;
                         }
 
@@ -100,28 +100,33 @@ namespace QTP.Common
             }
         }
 
-        private static async Task DeleteFileWithRetryAsync(string filePath)
+        private static async Task DeleteFileWithRetryAsync(string filePath, CancellationToken token)
         {
             var delays = new[]
             {
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(2),
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromSeconds(10)
-        };
+                TimeSpan.Zero,
+                TimeSpan.FromSeconds(2),
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(10)
+            };
 
             foreach (var delay in delays)
             {
+                token.ThrowIfCancellationRequested();
                 try
                 {
                     if (!File.Exists(filePath))
                         return;
 
                     if (delay > TimeSpan.Zero)
-                        await Task.Delay(delay);
+                        await Task.Delay(delay, token);
 
                     File.Delete(filePath);
                     return;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch
                 {
@@ -130,29 +135,34 @@ namespace QTP.Common
             }
         }
 
-        private static async Task DeleteDirectoryWithRetryAsync(string dirPath)
+        private static async Task DeleteDirectoryWithRetryAsync(string dirPath, CancellationToken token)
         {
             var delays = new[]
             {
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(2),
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromSeconds(10),
-            TimeSpan.FromSeconds(20)
-        };
+                TimeSpan.Zero,
+                TimeSpan.FromSeconds(2),
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(20)
+            };
 
             foreach (var delay in delays)
             {
+                token.ThrowIfCancellationRequested();
                 try
                 {
                     if (!Directory.Exists(dirPath))
                         return;
 
                     if (delay > TimeSpan.Zero)
-                        await Task.Delay(delay);
+                        await Task.Delay(delay, token);
 
                     Directory.Delete(dirPath, recursive: true);
                     return;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch
                 {

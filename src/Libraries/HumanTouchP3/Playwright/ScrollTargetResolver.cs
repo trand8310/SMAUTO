@@ -10,29 +10,48 @@ public enum ScrollVerificationStatus { MovedAndSettled, MovedStillMoving, NoMove
 
 public sealed class ScrollTargetResolver
 {
-    // Identity is per DOM node, so identical classes cannot make unrelated containers look stable.
-    private const string Snapshot = @"({x,y,key,documentOnly}) => {
-        const store = window.__htp3Scroll ||= { ids:new WeakMap(), refs:new Map(), n:0 };
+    // 全程不向 window/DOM 写入任何自定义属性或 Symbol，通过 Playwright IElementHandle 保持节点级身份识别。
+    private const string FindAtPointScript = @"({x, y}) => {
         const doc = document.scrollingElement || document.documentElement;
-        const can = el => { const s=getComputedStyle(el);
-            return /auto|scroll|overlay/.test(s.overflowY) && el.scrollHeight>el.clientHeight+2 ||
-                /auto|scroll|overlay/.test(s.overflowX) && el.scrollWidth>el.clientWidth+2; };
-        let el;
-        if (key) el=key==='document' ? doc : store.refs.get(key)?.deref();
-        else if (documentOnly) el=doc;
-        else { el=document.elementFromPoint(x,y);
-            while(el && el!==doc && !can(el)) el=el.parentElement;
-            el ||= doc; }
-        if(!el || !el.isConnected) return null;
-        let id='document';
-        if(el!==doc) { id=store.ids.get(el); if(!id) {
-            id='scroll-'+(++store.n); store.ids.set(el,id); store.refs.set(id,new WeakRef(el));
-            if(store.refs.size>1024) for(const [k,r] of store.refs) if(!r.deref()) store.refs.delete(k);
-        }}
-        return { Kind:el===doc?'document':'element', Key:id,
-            ScrollLeft:el.scrollLeft, ScrollTop:el.scrollTop,
-            ScrollWidth:el.scrollWidth, ScrollHeight:el.scrollHeight,
-            ClientWidth:el.clientWidth, ClientHeight:el.clientHeight };
+        const can = el => {
+            const s = getComputedStyle(el);
+            return (/auto|scroll|overlay/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2) ||
+                   (/auto|scroll|overlay/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2);
+        };
+        let el = document.elementFromPoint(x, y);
+        while (el && el !== doc && !can(el)) el = el.parentElement;
+        return el || doc;
+    }";
+
+    private const string ReadElementMetricsScript = @"el => {
+        if (!el || !el.isConnected) return null;
+        const doc = el.ownerDocument?.scrollingElement || el.ownerDocument?.documentElement;
+        const isDoc = el === doc;
+        return {
+            Kind: isDoc ? 'document' : 'element',
+            Key: isDoc ? 'document' : 'element',
+            ScrollLeft: el.scrollLeft,
+            ScrollTop: el.scrollTop,
+            ScrollWidth: el.scrollWidth,
+            ScrollHeight: el.scrollHeight,
+            ClientWidth: el.clientWidth,
+            ClientHeight: el.clientHeight
+        };
+    }";
+
+    private const string ReadDocumentMetricsScript = @"() => {
+        const doc = document.scrollingElement || document.documentElement;
+        if (!doc || !doc.isConnected) return null;
+        return {
+            Kind: 'document',
+            Key: 'document',
+            ScrollLeft: doc.scrollLeft,
+            ScrollTop: doc.scrollTop,
+            ScrollWidth: doc.scrollWidth,
+            ScrollHeight: doc.scrollHeight,
+            ClientWidth: doc.clientWidth,
+            ClientHeight: doc.clientHeight
+        };
     }";
 
     public async Task<ScrollTargetState> GetAtPointAsync(IPage page, double x, double y, CancellationToken token = default)
@@ -57,20 +76,79 @@ public sealed class ScrollTargetResolver
             if (child == null) break;
             frame = child;
         }
-        return await ReadAsync(frame, new { x = localX, y = localY, key = (string?)null, documentOnly = false }, token);
+
+        var jsHandle = await frame.EvaluateHandleAsync(FindAtPointScript, new { x = localX, y = localY })
+            .WaitAsync(TimeSpan.FromSeconds(2), token);
+        var elHandle = jsHandle.AsElement();
+        if (elHandle == null)
+        {
+            await jsHandle.DisposeAsync();
+            return await GetDocumentOnFrameAsync(frame, token);
+        }
+
+        try
+        {
+            var state = await elHandle.EvaluateAsync<ScrollTargetState?>(ReadElementMetricsScript)
+                .WaitAsync(TimeSpan.FromSeconds(2), token)
+                ?? throw new InvalidOperationException("Scroll target disappeared.");
+            state.OwnerFrame = frame;
+            if (state.Kind == "document")
+            {
+                await elHandle.DisposeAsync();
+            }
+            else
+            {
+                state.ElementHandle = elHandle;
+            }
+            return state;
+        }
+        catch
+        {
+            try { await elHandle.DisposeAsync(); } catch { }
+            throw;
+        }
     }
-    public async Task<ScrollTargetState> GetDocumentAsync(IPage page, CancellationToken token = default)
-        => await ReadAsync(page.MainFrame, new { x = 0, y = 0, key = (string?)null, documentOnly = true }, token);
-    private static async Task<ScrollTargetState> ReadAsync(IFrame frame, object args, CancellationToken token)
+
+    public Task<ScrollTargetState> GetDocumentAsync(IPage page, CancellationToken token = default)
+        => GetDocumentOnFrameAsync(page.MainFrame, token);
+
+    private static async Task<ScrollTargetState> GetDocumentOnFrameAsync(IFrame frame, CancellationToken token)
     {
-        var state = await frame.EvaluateAsync<ScrollTargetState>(Snapshot, args).WaitAsync(TimeSpan.FromSeconds(2), token)
+        var state = await frame.EvaluateAsync<ScrollTargetState?>(ReadDocumentMetricsScript)
+            .WaitAsync(TimeSpan.FromSeconds(2), token)
             ?? throw new InvalidOperationException("Scroll target disappeared.");
         state.OwnerFrame = frame;
         return state;
     }
 
-    public Task<ScrollTargetState> ReadCurrentAsync(IPage page, ScrollTargetState target, CancellationToken token = default)
-        => ReadAsync(target.OwnerFrame ?? page.MainFrame, new { x = 0, y = 0, key = target.Key, documentOnly = false }, token);
+    public async Task<ScrollTargetState?> TryReadCurrentAsync(IPage page, ScrollTargetState target, CancellationToken token = default)
+    {
+        if (target.ElementHandle != null)
+        {
+            var state = await target.ElementHandle.EvaluateAsync<ScrollTargetState?>(ReadElementMetricsScript)
+                .WaitAsync(TimeSpan.FromSeconds(2), token);
+            if (state != null) state.OwnerFrame = target.OwnerFrame ?? page.MainFrame;
+            return state;
+        }
+        return await GetDocumentOnFrameAsync(target.OwnerFrame ?? page.MainFrame, token);
+    }
+
+    public async Task<ScrollTargetState> ReadCurrentAsync(IPage page, ScrollTargetState target, CancellationToken token = default)
+        => await TryReadCurrentAsync(page, target, token) ?? throw new InvalidOperationException("Scroll target disappeared.");
+
+    public async Task<bool> MatchesElementAsync(ScrollTargetState state, IElementHandle expected, CancellationToken token = default)
+    {
+        if (state.ElementHandle == null || expected == null) return false;
+        try
+        {
+            return await state.ElementHandle.EvaluateAsync<bool>("(a, b) => a === b", expected)
+                .WaitAsync(TimeSpan.FromSeconds(2), token);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public bool CanScroll(ScrollTargetState state, HumanSwipeDirection direction) => direction switch
     {
@@ -94,8 +172,8 @@ public sealed class ScrollTargetResolver
         while(clock.ElapsedMilliseconds < 2500)
         {
             await Task.Delay(80, token);
-            var current = await ReadAsync(before.OwnerFrame ?? page.MainFrame, new { x = 0, y = 0, key = before.Key, documentOnly = false }, token);
-            if (current.Key != before.Key) return ScrollVerificationStatus.TargetChanged;
+            var current = await TryReadCurrentAsync(page, before, token);
+            if (current == null || current.Kind != before.Kind || current.Key != before.Key) return ScrollVerificationStatus.TargetChanged;
             stable = Math.Abs(current.ScrollLeft-previous.ScrollLeft)<.5 &&
                 Math.Abs(current.ScrollTop-previous.ScrollTop)<.5 ? stable+1 : 0;
             previous=current;

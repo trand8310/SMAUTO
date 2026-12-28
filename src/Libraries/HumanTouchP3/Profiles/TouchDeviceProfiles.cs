@@ -151,9 +151,11 @@ namespace HumanTouchP3.Input
         private static TouchDeviceProfile CreateBrandBaseline(string canonicalBrand, string model)
         {
             string key = NormalizeBrandKey(canonicalBrand);
+            var contactStyle = ResolveModelContactStyle(key, model);
+            bool supportsArea = contactStyle != TouchContactStyle.AndroidZeroAreaFixedForce;
 
-            // 这些值只作为工程默认分布，用于 brand 间保持轻微但稳定的设备差异。
-            // 有真机统计时应通过 RegisterModelProfile 覆盖。
+            // 品牌/机型基线：统一 MaxTouchPoints=5（对齐 chromium135_v2 --max-touch-points=5），
+            // 触点面积/压力按真实安卓面板分布决定，同型号保持稳定一致，rotationAngle 统一为 0。
             return key switch
             {
                 "xiaomi" => new TouchDeviceProfile
@@ -162,7 +164,10 @@ namespace HumanTouchP3.Input
                     Brand = "Xiaomi",
                     Model = model,
                     Source = TouchDeviceProfileSource.BrandBaseline,
-                    MaxTouchPoints = 10,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5,
                     MinSamplingHz = 80,
                     MaxSamplingHz = 110,
                     SamplingJitterRatio = 0.050,
@@ -180,7 +185,10 @@ namespace HumanTouchP3.Input
                     Brand = "Honor",
                     Model = model,
                     Source = TouchDeviceProfileSource.BrandBaseline,
-                    MaxTouchPoints = 10,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5,
                     MinSamplingHz = 80,
                     MaxSamplingHz = 112,
                     SamplingJitterRatio = 0.048,
@@ -198,7 +206,10 @@ namespace HumanTouchP3.Input
                     Brand = "Samsung",
                     Model = model,
                     Source = TouchDeviceProfileSource.BrandBaseline,
-                    MaxTouchPoints = 10,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5,
                     MinSamplingHz = 85,
                     MaxSamplingHz = 120,
                     SamplingJitterRatio = 0.044,
@@ -216,7 +227,10 @@ namespace HumanTouchP3.Input
                     Brand = "Huawei",
                     Model = model,
                     Source = TouchDeviceProfileSource.BrandBaseline,
-                    MaxTouchPoints = 10,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5,
                     MinSamplingHz = 80,
                     MaxSamplingHz = 112,
                     SamplingJitterRatio = 0.049,
@@ -234,7 +248,10 @@ namespace HumanTouchP3.Input
                     Brand = "vivo",
                     Model = model,
                     Source = TouchDeviceProfileSource.BrandBaseline,
-                    MaxTouchPoints = 10,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5,
                     MinSamplingHz = 84,
                     MaxSamplingHz = 118,
                     SamplingJitterRatio = 0.045,
@@ -252,7 +269,10 @@ namespace HumanTouchP3.Input
                     Brand = "OPPO",
                     Model = model,
                     Source = TouchDeviceProfileSource.BrandBaseline,
-                    MaxTouchPoints = 10,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5,
                     MinSamplingHz = 82,
                     MaxSamplingHz = 116,
                     SamplingJitterRatio = 0.047,
@@ -269,9 +289,41 @@ namespace HumanTouchP3.Input
                     ProfileId = BuildProfileId("generic", canonicalBrand, model),
                     Brand = canonicalBrand,
                     Model = model,
-                    Source = TouchDeviceProfileSource.GenericAndroid
+                    Source = TouchDeviceProfileSource.GenericAndroid,
+                    ContactStyle = contactStyle,
+                    SupportsTouchArea = supportsArea,
+                    SupportsRotationAngle = false,
+                    MaxTouchPoints = 5
                 }
             };
+        }
+
+        private static TouchContactStyle ResolveModelContactStyle(string brandKey, string model)
+        {
+            if (string.IsNullOrWhiteSpace(model))
+                return TouchContactStyle.AndroidZeroAreaFixedForce;
+
+            // FNV-1a 32-bit 稳定哈希：同一型号始终映射到相同触控 IC 上报风格
+            uint hash = 2166136261u;
+            foreach (char c in $"{brandKey}|{model.Trim().ToLowerInvariant()}")
+            {
+                hash ^= c;
+                hash *= 16777619u;
+            }
+            int bucket = (int)(hash % 100);
+
+            if (brandKey == "samsung")
+            {
+                if (bucket < 40) return TouchContactStyle.AndroidZeroAreaFixedForce;
+                if (bucket < 80) return TouchContactStyle.AndroidFingerAreaFixedForce;
+                return TouchContactStyle.AndroidFingerAreaPressure;
+            }
+
+            // 国产主流安卓机（Xiaomi/Honor/Huawei/vivo/OPPO）：约 65% 上报 0 面积 + force=1，
+            // 约 25% 上报真实指腹面积 + force=1，约 10% 上报真实指腹面积 + 量化压力。
+            if (bucket < 65) return TouchContactStyle.AndroidZeroAreaFixedForce;
+            if (bucket < 90) return TouchContactStyle.AndroidFingerAreaFixedForce;
+            return TouchContactStyle.AndroidFingerAreaPressure;
         }
 
         private static TouchDeviceProfile Clone(
@@ -294,6 +346,7 @@ namespace HumanTouchP3.Input
                 Brand = brand ?? source.Brand,
                 Model = model ?? source.Model,
                 Source = sourceType ?? source.Source,
+                ContactStyle = source.ContactStyle,
                 MaxTouchPoints = source.MaxTouchPoints,
                 MinSamplingHz = minSamplingHz ?? source.MinSamplingHz,
                 MaxSamplingHz = maxSamplingHz ?? source.MaxSamplingHz,

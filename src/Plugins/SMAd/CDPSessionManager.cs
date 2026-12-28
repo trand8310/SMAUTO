@@ -93,6 +93,7 @@ namespace QTP.Plugins
                 if (Interlocked.Exchange(ref entry.Removed, 1) != 0) return false;
                 _sessionMap.TryRemove(new KeyValuePair<IPage, SessionEntry>(page, entry));
                 if (entry.CloseHandler != null) page.Close -= entry.CloseHandler;
+                _cleanup.RemoveAll(t => t.IsCompleted);
                 _cleanup.Add(DisposeSessionEntryAsync(entry));
                 return true;
             }
@@ -156,7 +157,10 @@ namespace QTP.Plugins
             if (page.IsClosed)
                 throw new InvalidOperationException("Page is already closed.");
 
-            return await _context.NewCDPSessionAsync(page).ConfigureAwait(false);
+            var session = await _context.NewCDPSessionAsync(page).ConfigureAwait(false);
+            // chromium135_v2 原生通过启动参数开启移动端触屏，创建会话即标记就绪，避免新开页/弹窗下发 Emulation.setTouchEmulationEnabled
+            CdpTouchRuntime.MarkNativeTouchInitialized(page, session);
+            return session;
         }
 
         private static async Task DisposeSessionEntryAsync(SessionEntry entry)

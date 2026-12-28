@@ -276,20 +276,20 @@ namespace QTP
     {
         #region Fields
 
-        private readonly Channel<TaskEvent> _queue;
-        private readonly Channel<ProxyIpStatEvent> _proxyIpQueue;
+        private Channel<TaskEvent> _queue;
+        private Channel<ProxyIpStatEvent> _proxyIpQueue;
         /// <summary>
         /// 广告词+类别
         /// </summary>
-        private readonly Channel<AdWord> _adWordQueue;
+        private Channel<AdWord> _adWordQueue;
         /// <summary>
         /// 广告词提取/命中统计
         /// </summary>
-        private readonly Channel<AdWordStatEvent> _adWordStatQueue;
+        private Channel<AdWordStatEvent> _adWordStatQueue;
         /// <summary>
         /// 广告词+域名列表
         /// </summary> 
-        private readonly Channel<AdKeywordDomain> _adKeywordDomainQueue;
+        private Channel<AdKeywordDomain> _adKeywordDomainQueue;
         private readonly object _adKeywordDomainLock = new();
         // keyword → domains set + brands set
         private readonly Dictionary<string, AdKeywordDomainAccumulator>
@@ -426,6 +426,22 @@ namespace QTP
                 if (state == 4)
                     throw new ObjectDisposedException(nameof(TaskStatsAggregator));
 
+                if (state == 3)
+                {
+                    var opts = new UnboundedChannelOptions
+                    {
+                        SingleReader = true,
+                        SingleWriter = false,
+                        AllowSynchronousContinuations = false
+                    };
+                    _queue = Channel.CreateUnbounded<TaskEvent>(opts);
+                    _proxyIpQueue = Channel.CreateUnbounded<ProxyIpStatEvent>(opts);
+                    _adWordQueue = Channel.CreateUnbounded<AdWord>(opts);
+                    _adWordStatQueue = Channel.CreateUnbounded<AdWordStatEvent>(opts);
+                    _adKeywordDomainQueue = Channel.CreateUnbounded<AdKeywordDomain>(opts);
+                }
+
+                _runCts?.Dispose();
                 _runCts = new CancellationTokenSource();
 
                 _processQueueTask = Task.Run(() => ProcessQueueAsync(_runCts.Token));
@@ -583,20 +599,23 @@ namespace QTP
 
         public bool CanHomepageTrigger(int taskId)
         {
-            if (_appSettings.HompageTrigger == 0)
+            if (_appSettings.HompageTrigger <= 0)
                 return false;
+            if (_appSettings.HompageTrigger >= 100)
+                return true;
 
             var stats = _tasks.GetOrAdd(taskId, _ => new TaskStats());
-            return stats.HomepageTriggerRatio < _appSettings.HompageTrigger;
+            return (stats.HomepageTriggerRatio * 100.0) < _appSettings.HompageTrigger;
         }
 
 
         public async Task<double> GetClickRatioAsync(int taskId, double taskCtr = 100)
         {
-            await EnsureTaskBaselineAsync(taskId, taskCtr).ConfigureAwait(false);
-
             var key = GetClickHourKey(taskId);
-            var baseline = _taskGlobalBaseline[key];
+            await EnsureTaskBaselineAsync(taskId, taskCtr).ConfigureAwait(false);
+            PruneStaleHourBaselines(key.HourKey);
+
+            var baseline = _taskGlobalBaseline.TryGetValue(key, out var b) ? b : new TaskStats();
             var stats = _tasks.GetOrAdd(taskId, _ => new TaskStats());
 
             long totalDsp = baseline.DSP + stats.DSP;
@@ -610,10 +629,11 @@ namespace QTP
 
         public async Task<bool> CanClickthroughAsync(int taskId, double taskCtr = 100)
         {
-            await EnsureTaskBaselineAsync(taskId, taskCtr).ConfigureAwait(false);
-
             var key = GetClickHourKey(taskId);
-            var baseline = _taskGlobalBaseline[key];
+            await EnsureTaskBaselineAsync(taskId, taskCtr).ConfigureAwait(false);
+            PruneStaleHourBaselines(key.HourKey);
+
+            var baseline = _taskGlobalBaseline.TryGetValue(key, out var b) ? b : new TaskStats();
             var stats = _tasks.GetOrAdd(taskId, _ => new TaskStats());
             var rate = _taskClickRates.TryGetValue(key, out var r) ? r : taskCtr;
 
@@ -628,6 +648,19 @@ namespace QTP
             long targetClick = (long)Math.Floor(totalDsp * rate * 0.01);
 
             return totalClick < targetClick;
+        }
+
+        private void PruneStaleHourBaselines(string currentHourKey)
+        {
+            foreach (var k in _taskGlobalBaseline.Keys)
+            {
+                if (!string.Equals(k.HourKey, currentHourKey, StringComparison.Ordinal))
+                {
+                    _taskGlobalBaseline.TryRemove(k, out _);
+                    _taskClickRates.TryRemove(k, out _);
+                    _baselineInitLocks.TryRemove(k, out _);
+                }
+            }
         }
 
 
@@ -1093,7 +1126,17 @@ namespace QTP
 
                 lock (_adKeywordDomainLock)
                 {
-                    _adKeywordDomainBuffer.Clear();
+                    foreach (var item in snapshot)
+                    {
+                        if (!_adKeywordDomainBuffer.TryGetValue(item.Keyword, out var acc))
+                            continue;
+                        foreach (var d in item.Domains)
+                            acc.Domains.Remove(d);
+                        foreach (var b in item.Brands)
+                            acc.Brands.Remove(b);
+                        if (acc.Domains.Count == 0 && acc.Brands.Count == 0)
+                            _adKeywordDomainBuffer.Remove(item.Keyword);
+                    }
                 }
             }
             catch (Exception ex)
@@ -1288,7 +1331,7 @@ namespace QTP
                     var taskDict = newStats.Tasks.GetOrAdd(taskId,
                         _ => new ConcurrentDictionary<string, long>(Environment.ProcessorCount, 16));
 
-                    taskDict.TryAdd(name, value);
+                    taskDict.AddOrUpdate(name, value, (_, old) => old + value);
                     return;
                 }
             }

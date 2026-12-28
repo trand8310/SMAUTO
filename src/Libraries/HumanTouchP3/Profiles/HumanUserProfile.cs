@@ -46,8 +46,8 @@ namespace HumanTouchP3.Input
         public double ReadingBias { get; init; } = 1.0;
         public double ScanBias { get; init; } = 1.0;
 
-        public double PreferredTouchRadiusPx { get; init; } = 3.8;
-        public double PreferredRotationDeg { get; init; } = 42;
+        public double PreferredTouchRadiusPx { get; init; } = 14.5;
+        public double PreferredRotationDeg { get; init; } = 0;
 
         public static HumanUserProfile CreateRandom(int? seed = null, HumanHandedness? handedness = null)
         {
@@ -88,10 +88,8 @@ namespace HumanTouchP3.Input
                 ReadingBias = RandomMath.NextDouble(random, 0.84, 1.20),
                 ScanBias = RandomMath.NextDouble(random, 0.82, 1.22),
 
-                PreferredTouchRadiusPx = RandomMath.NextDouble(random, 3.0, 4.8),
-                PreferredRotationDeg = hand == HumanHandedness.Right
-                    ? RandomMath.NextDouble(random, 28, 62)
-                    : RandomMath.NextDouble(random, 118, 152)
+                PreferredTouchRadiusPx = RandomMath.NextDouble(random, 11.5, 18.0),
+                PreferredRotationDeg = 0
             };
         }
     }

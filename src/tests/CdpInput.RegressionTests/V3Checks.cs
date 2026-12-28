@@ -21,20 +21,32 @@ internal static class V3Checks
         var b = new HumanTouchSession(user, null, 456, clock);
         var planner = new HumanTapPlanner();
         bool reproducible = true, valid = true;
+        int zeroMoveCount = 0, microMoveCount = 0;
         for (int i = 0; i < 100; i++)
         {
             var pa = planner.Plan(a, 40, 50);
             var pb = planner.Plan(b, 40, 50);
-            reproducible &= pa.HoldMs == pb.HoldMs && pa.Samples.Zip(pb.Samples).All(pair =>
-                pair.First.TimeMs == pair.Second.TimeMs && pair.First.Force == pair.Second.Force && pair.First.RadiusX == pair.Second.RadiusX);
-            valid &= pa.HoldMs is >= 45 and <= 160 && pa.Samples.All(s =>
-                s.Point.X == 40 && s.Point.Y == 50 && s.Force > 0 && s.Force <= 1 && s.RadiusX > 0 && s.RadiusY > 0)
-                && pa.Samples[0].TimeMs < pa.Samples[1].TimeMs && pa.Samples[1].TimeMs < pa.Samples[2].TimeMs
-                && pa.Samples[1].Force > pa.Samples[0].Force && pa.Samples[1].Force > pa.Samples[2].Force
+            reproducible &= pa.HoldMs == pb.HoldMs && pa.Samples.Count == pb.Samples.Count &&
+                pa.Samples.Zip(pb.Samples).All(pair =>
+                    pair.First.TimeMs == pair.Second.TimeMs &&
+                    pair.First.Force == pair.Second.Force &&
+                    pair.First.RadiusX == pair.Second.RadiusX &&
+                    pair.First.Point.X == pair.Second.Point.X &&
+                    pair.First.Point.Y == pair.Second.Point.Y);
+            if (pa.Samples.Count == 1) zeroMoveCount++;
+            else if (pa.Samples.Count == 2) microMoveCount++;
+            valid &= pa.HoldMs is >= 35 and <= 145
+                && pa.Samples.Count is 1 or 2
+                && pa.Samples[0].TimeMs == 0
+                && pa.Samples[0].Point.X == 40 && pa.Samples[0].Point.Y == 50
+                && pa.Samples.All(s =>
+                    s.Force > 0 && s.Force <= 1 && s.RadiusX >= 0 && s.RadiusY >= 0 &&
+                    Math.Sqrt(Math.Pow(s.Point.X - 40, 2) + Math.Pow(s.Point.Y - 50, 2)) <= 1.5)
+                && (pa.Samples.Count == 1 || pa.Samples[1].TimeMs > 0 && pa.Samples[1].TimeMs < pa.HoldMs)
                 && Math.Abs(pa.Samples[^1].TimeMs + pa.Gesture.EndHoldMs - pa.HoldMs) < .001;
         }
         check(reproducible, "固定画像与会话种子可复现 v3 点击接触计划");
-        check(valid, "点击时序和压力有界且不产生位置拖动");
+        check(valid && zeroMoveCount >= 70 && microMoveCount >= 3, "真机点击以零移动为主、偶发触控容差内微移且时序有界");
         var fast = new HumanTouchSession(new() { SpeedBias = 1.4, ReactionBias = .6 }, null, 789, clock);
         var slow = new HumanTouchSession(new() { SpeedBias = .7, ReactionBias = 1.6 }, null, 789, clock);
         double FastMean() => Enumerable.Range(0, 100).Average(_ => planner.Plan(fast, 40, 50).HoldMs);

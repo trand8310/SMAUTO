@@ -63,66 +63,74 @@ namespace HumanTouchP3.Input
             GesturePlan? plan = null;
             ScrollTargetState? before = null;
             ScrollTargetState? docBefore = null;
-
-            // 失败重选起点，避免触点落在不可滚动的内部控件/边界。
-            for (int attempt = 0; attempt < 8; attempt++)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                plan = _planner.Plan(Session, viewport.Width, viewport.Height, request);
-                if (!request.CheckScrollableBeforeSwipe)
-                    break;
-
-                before = await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, cancellationToken);
-                if ((request.ExpectedScrollTargetKey == null || before.Key == request.ExpectedScrollTargetKey) &&
-                    _scrollResolver.CanScroll(before, plan.Direction))
-                    break;
-
-                plan = null;
-            }
-
-            if (plan == null)
-            {
-                Session.RecordGesture(null);
-                return null;
-            }
-
-            if (request.VerifyScrollChanged)
-            {
-                before ??= await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, cancellationToken);
-                docBefore = await _scrollResolver.GetDocumentAsync(page, cancellationToken);
-            }
-
-            request.Log?.Invoke($"{plan.Intent}/{plan.Direction} ({plan.Start.X:0},{plan.Start.Y:0})->({plan.End.X:0},{plan.End.Y:0}) duration={plan.DurationMs:0}ms release={plan.ReleaseVelocityPxPerSecond:0}px/s");
-
-            var baseTrajectory = _kinematics.GenerateBaseTrajectory(Session, plan);
-            var samples = _biomechanics.Apply(Session, plan, baseTrajectory);
-            var executionClock = System.Diagnostics.Stopwatch.StartNew();
-            cancellationToken.ThrowIfCancellationRequested();
-            if (page.IsClosed || !IsCurrentBinding(page, cdp)) return null;
-            bool dispatched = await _dispatcher.DispatchWithinLeaseAsync(cdp, samples, plan, Session.DeviceProfile, cancellationToken,
-                () => !page.IsClosed && IsCurrentBinding(page, cdp), async ct =>
+                // 失败重选起点，避免触点落在不可滚动的内部控件/边界。
+                for (int attempt = 0; attempt < 8; attempt++)
                 {
-                    if (page.IsClosed || !IsCurrentBinding(page, cdp)) return false;
-                    var value = await page.EvaluateAsync<int>("() => 1").WaitAsync(TimeSpan.FromSeconds(2), ct);
-                    return value == 1 && !page.IsClosed && IsCurrentBinding(page, cdp);
-                }, message => LogTouchDiagnostic(request.Log, message));
-            if (!dispatched) { Session.RecordGesture(null); return null; }
-            var actualDuration = executionClock.Elapsed.TotalMilliseconds;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    plan = _planner.Plan(Session, viewport.Width, viewport.Height, request);
+                    if (!request.CheckScrollableBeforeSwipe)
+                        break;
 
-            bool moved = true;
-            if (request.VerifyScrollChanged && before != null && docBefore != null)
-            {
-                var verification = await _scrollResolver.VerifyScrollAsync(
-                    page, before, plan.Direction, request.ScrollChangedMinDelta, cancellationToken);
-                moved = verification == ScrollVerificationStatus.MovedAndSettled;
-                request.Log?.Invoke($"Swipe observation: {verification}");
+                    if (before != null) { await before.DisposeAsync(); before = null; }
+                    before = await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, cancellationToken);
+                    bool expectedOk = request.ExpectedScrollElement == null ||
+                                      await _scrollResolver.MatchesElementAsync(before, request.ExpectedScrollElement, cancellationToken);
+                    if (expectedOk && _scrollResolver.CanScroll(before, plan.Direction))
+                        break;
+
+                    plan = null;
+                }
+
+                if (plan == null)
+                {
+                    Session.RecordGesture(null);
+                    return null;
+                }
+
+                if (request.VerifyScrollChanged)
+                {
+                    before ??= await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, cancellationToken);
+                    docBefore = await _scrollResolver.GetDocumentAsync(page, cancellationToken);
+                }
+
+                request.Log?.Invoke($"{plan.Intent}/{plan.Direction} ({plan.Start.X:0},{plan.Start.Y:0})->({plan.End.X:0},{plan.End.Y:0}) duration={plan.DurationMs:0}ms release={plan.ReleaseVelocityPxPerSecond:0}px/s");
+
+                var baseTrajectory = _kinematics.GenerateBaseTrajectory(Session, plan);
+                var samples = _biomechanics.Apply(Session, plan, baseTrajectory);
+                var executionClock = System.Diagnostics.Stopwatch.StartNew();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (page.IsClosed || !IsCurrentBinding(page, cdp)) return null;
+                bool dispatched = await _dispatcher.DispatchWithinLeaseAsync(cdp, samples, plan, Session.DeviceProfile, cancellationToken,
+                    () => !page.IsClosed && IsCurrentBinding(page, cdp), async ct =>
+                    {
+                        if (page.IsClosed || !IsCurrentBinding(page, cdp)) return false;
+                        var value = await page.EvaluateAsync<int>("() => 1").WaitAsync(TimeSpan.FromSeconds(2), ct);
+                        return value == 1 && !page.IsClosed && IsCurrentBinding(page, cdp);
+                    }, message => LogTouchDiagnostic(request.Log, message));
+                if (!dispatched) { Session.RecordGesture(null); return null; }
+                var actualDuration = executionClock.Elapsed.TotalMilliseconds;
+
+                bool moved = true;
+                if (request.VerifyScrollChanged && before != null && docBefore != null)
+                {
+                    var verification = await _scrollResolver.VerifyScrollAsync(
+                        page, before, plan.Direction, request.ScrollChangedMinDelta, cancellationToken);
+                    moved = verification == ScrollVerificationStatus.MovedAndSettled;
+                    request.Log?.Invoke($"Swipe observation: {verification}");
+                }
+
+                var trace = BuildTrace(plan, samples, moved, request.FlingStrength);
+                PublishInput(new(page, "Swipe", request.VerifyScrollChanged && moved, trace, actualDuration));
+                request.Log?.Invoke($"Swipe dispatched: scroll verified={request.VerifyScrollChanged && moved}, points={samples.Count}");
+                Session.RecordGesture(moved || !request.VerifyScrollChanged ? trace : null);
+                return moved || !request.VerifyScrollChanged ? trace : null;
             }
-
-            var trace = BuildTrace(plan, samples, moved, request.FlingStrength);
-            PublishInput(new(page, "Swipe", request.VerifyScrollChanged && moved, trace, actualDuration));
-            request.Log?.Invoke($"Swipe dispatched: scroll verified={request.VerifyScrollChanged && moved}, points={samples.Count}");
-            Session.RecordGesture(moved || !request.VerifyScrollChanged ? trace : null);
-            return moved || !request.VerifyScrollChanged ? trace : null;
+            finally
+            {
+                if (before != null) await before.DisposeAsync();
+            }
         }
 
         public async Task<HumanSwipeTrace?> SwipeInsideElementAsync(

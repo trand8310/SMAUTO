@@ -50,11 +50,6 @@ namespace MainClient
                 RestartApplication();
             };
 
-            AppDomain.CurrentDomain.FirstChanceException += (sender, e) =>
-            {
-                //Log.Debug(e.Exception, "FirstChanceException");
-            };
-
             TaskScheduler.UnobservedTaskException += (sender, e) =>
             {
                 Log.Error(e.Exception, "TaskScheduler UnobservedTaskException");
@@ -87,13 +82,8 @@ namespace MainClient
                         e.Properties["LogType"].ToString().Contains("X5Sec"))
                     .WriteTo.File(
                         Path.Combine(logDir, "x5sec-.log"),
-                        rollingInterval: RollingInterval.Day))
-                // ✅ Playwright 并发追踪专用日志（按消息前缀分流）
-                //.WriteTo.Logger(lc => lc
-                //    .Filter.ByIncludingOnly(e => e.RenderMessage().Contains("[PWTRACE]"))
-                //    .WriteTo.File(
-                //        Path.Combine(logDir, "playwright-.log"),
-                //        rollingInterval: RollingInterval.Day))
+                        rollingInterval: RollingInterval.Day,
+                        retainedFileCountLimit: 7))
                 // ✅ 普通日志（排除 X5Sec）
                 .WriteTo.Logger(lc => lc
                     .Filter.ByExcluding(e =>
@@ -102,7 +92,8 @@ namespace MainClient
                         e.RenderMessage().Contains("[PWTRACE]"))
                     .WriteTo.File(
                         Path.Combine(logDir, "app-.log"),
-                        rollingInterval: RollingInterval.Day))
+                        rollingInterval: RollingInterval.Day,
+                        retainedFileCountLimit: 7))
                 //.WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "app-.log"), rollingInterval: RollingInterval.Day)
                 .WriteTo.Sink<UiLogSink>()
                 .CreateLogger();
@@ -212,6 +203,10 @@ namespace MainClient
                     BrowserLifecycleLog.Write("application", "application.shutdown_failed", "MainClient.Program.finally", "客户端资源回收异常", new { error = ex.ToString() });
                     Log.Fatal(ex, "Application resource shutdown failed");
                     Environment.ExitCode = 1;
+                }
+                finally
+                {
+                    Log.CloseAndFlush();
                 }
             }
         }

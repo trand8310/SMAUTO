@@ -93,9 +93,9 @@ namespace QTP.Common
             using var sha256 = SHA256.Create();
             var bytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(input));
 
-            long value = BitConverter.ToInt64(bytes, 0);
-
-            return Math.Abs(value / (double)long.MaxValue);
+            ulong value = BitConverter.ToUInt64(bytes, 0);
+            double normalized = value / ((double)ulong.MaxValue + 1.0);
+            return Math.Clamp(normalized, 0.0, 0.999999999999);
         }
 
         /// <summary>

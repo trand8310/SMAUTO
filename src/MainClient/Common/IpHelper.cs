@@ -112,100 +112,124 @@ namespace MainClient.Common
         }
 
 
-        private static ConcurrentQueue<IpEntity> ipQueues = new ConcurrentQueue<IpEntity>();
-        public async Task<IpEntity> GetProxyIpAsync(JToken task, int count = 0)
+        private sealed record CachedIpEntry(IpEntity Entity, DateTimeOffset ExpiresAtUtc);
+        private static readonly ConcurrentDictionary<string, ConcurrentQueue<CachedIpEntry>> IpPools = new(StringComparer.Ordinal);
+
+        private static bool TryDequeueValidIp(string poolKey, out IpEntity? entity)
         {
-            if (ipQueues.TryDequeue(out var value))
+            entity = null;
+            if (!IpPools.TryGetValue(poolKey, out var queue))
+                return false;
+            var now = DateTimeOffset.UtcNow;
+            while (queue.TryDequeue(out var entry))
             {
-                return value;
-            }
-            IPFormat iPFormat = IPFormat.TXT;
-            var url = GetIpUrl(task, out iPFormat, count);
-            var client = _httpClientFactory.CreateClient("IP_DATA");
-            try
-            {
-                await _mutex.WaitAsync();
-                HttpResponseMessage response = await client.GetAsync(url);
-                response.EnsureSuccessStatusCode();
-                if (response.IsSuccessStatusCode)
+                if (entry.ExpiresAtUtc > now)
                 {
-                    var content = await response.Content.ReadAsStringAsync();
-                    if (!string.IsNullOrWhiteSpace(content) && !(content.Contains("白名单") || content.Contains("暂无") || content.Contains("没有") || content.Contains("过多") || content.Contains("请重试")))
-                    {
-                        if (iPFormat == IPFormat.TXT)
-                        {
-                            var values = content.Split(delimiters, StringSplitOptions.RemoveEmptyEntries);
-                            foreach (var text in values)
-                            {
-                                ipQueues.Enqueue(new IpEntity() { format = iPFormat, value = text });
-                            }
-                        }
-                        else if (iPFormat == IPFormat.JSON)
-                        {
-                            var json = JObject.Parse(content);
-                            if (url.Contains("service.ipzan.com"))
-                            {
-                                foreach (var data in json.SelectToken("data.list").Children())
-                                {
-                                    ipQueues.Enqueue(new IpEntity() { format = iPFormat, json = data });
-                                }
-                            }
-                            else if (url.Contains("api.xingyuip.com"))
-                            {
-                                if (json.SelectToken("list") != null)
-                                {
-                                    foreach (var data in json.SelectToken("list").Children())
-                                    {
-                                        var item = (JObject)data.DeepClone();
-                                        item["rip"] = data["exit_ip"]?.Value<string>();
-                                        item.Remove("exit_ip");
-                                        ipQueues.Enqueue(new IpEntity() { format = iPFormat, json = (JToken)item });
-                                    }
-                                }
-                                else if (json.SelectToken("data") != null)
-                                {
-                                    foreach (var data in json.SelectToken("data").Children())
-                                    {
-                                        var item = (JObject)data.DeepClone();
-                                        item["ip"] = data["proxy_ip"]?.Value<string>();
-                                        item["port"] = data["proxy_port"]?.Value<string>();
-                                        item["rip"] = data["real_ip"]?.Value<string>();
-                                        item.Remove("proxy_ip");
-                                        item.Remove("proxy_port");
-                                        item.Remove("real_ip");
-                                        ipQueues.Enqueue(new IpEntity() { format = iPFormat, json = (JToken)item });
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                foreach (var data in json.SelectToken("data").Children())
-                                {
-                                    ipQueues.Enqueue(new IpEntity() { format = iPFormat, json = data });
-                                }
-                            }
-
-                        }
-
-                        if (ipQueues.TryDequeue(out var entity))
-                        {
-                            return entity;
-                        }
-                    }
-                    throw new Exception(content);
-
+                    entity = entry.Entity;
+                    return true;
                 }
             }
-            catch
+            return false;
+        }
+
+        public async Task<IpEntity?> GetProxyIpAsync(JToken task, int count = 0)
+        {
+            var url = GetIpUrl(task, out IPFormat iPFormat, count);
+            if (TryDequeueValidIp(url, out var cached) && cached != null)
             {
-                throw;
-                //_logger.LogError($"GetIpUrl => {url},{ex.InnerException?.Message}");
+                return cached;
+            }
+
+            var client = _httpClientFactory.CreateClient("IP_DATA");
+            await _mutex.WaitAsync();
+            try
+            {
+                // 锁内二次检查：高并发下避免多个线程重复打代理接口
+                if (TryDequeueValidIp(url, out cached) && cached != null)
+                {
+                    return cached;
+                }
+
+                var queue = IpPools.GetOrAdd(url, _ => new ConcurrentQueue<CachedIpEntry>());
+                int cacheSeconds = Math.Clamp(_appSettings.IpTtl / 3, 15, 60);
+                var expiresAt = DateTimeOffset.UtcNow.AddSeconds(cacheSeconds);
+
+                using HttpResponseMessage response = await client.GetAsync(url);
+                response.EnsureSuccessStatusCode();
+                var content = await response.Content.ReadAsStringAsync();
+                if (!string.IsNullOrWhiteSpace(content) && !(content.Contains("白名单") || content.Contains("暂无") || content.Contains("没有") || content.Contains("过多") || content.Contains("请重试")))
+                {
+                    if (iPFormat == IPFormat.TXT)
+                    {
+                        var values = content.Split(delimiters, StringSplitOptions.RemoveEmptyEntries);
+                        foreach (var text in values)
+                        {
+                            queue.Enqueue(new CachedIpEntry(new IpEntity { format = iPFormat, value = text.Trim() }, expiresAt));
+                        }
+                    }
+                    else if (iPFormat == IPFormat.JSON)
+                    {
+                        var json = JObject.Parse(content);
+                        if (url.Contains("service.ipzan.com"))
+                        {
+                            var listToken = json.SelectToken("data.list");
+                            if (listToken != null)
+                            {
+                                foreach (var data in listToken.Children())
+                                    queue.Enqueue(new CachedIpEntry(new IpEntity { format = iPFormat, json = data }, expiresAt));
+                            }
+                        }
+                        else if (url.Contains("api.xingyuip.com"))
+                        {
+                            var listToken = json.SelectToken("list");
+                            var dataToken = json.SelectToken("data");
+                            if (listToken != null)
+                            {
+                                foreach (var data in listToken.Children())
+                                {
+                                    var item = (JObject)data.DeepClone();
+                                    item["rip"] = data["exit_ip"]?.Value<string>();
+                                    item.Remove("exit_ip");
+                                    queue.Enqueue(new CachedIpEntry(new IpEntity { format = iPFormat, json = item }, expiresAt));
+                                }
+                            }
+                            else if (dataToken != null)
+                            {
+                                foreach (var data in dataToken.Children())
+                                {
+                                    var item = (JObject)data.DeepClone();
+                                    item["ip"] = data["proxy_ip"]?.Value<string>();
+                                    item["port"] = data["proxy_port"]?.Value<string>();
+                                    item["rip"] = data["real_ip"]?.Value<string>();
+                                    item.Remove("proxy_ip");
+                                    item.Remove("proxy_port");
+                                    item.Remove("real_ip");
+                                    queue.Enqueue(new CachedIpEntry(new IpEntity { format = iPFormat, json = item }, expiresAt));
+                                }
+                            }
+                        }
+                        else
+                        {
+                            var dataToken = json.SelectToken("data");
+                            if (dataToken != null)
+                            {
+                                foreach (var data in dataToken.Children())
+                                    queue.Enqueue(new CachedIpEntry(new IpEntity { format = iPFormat, json = data }, expiresAt));
+                            }
+                        }
+                    }
+
+                    if (TryDequeueValidIp(url, out var entity) && entity != null)
+                    {
+                        return entity;
+                    }
+                }
+                throw new Exception(content);
             }
             finally
             {
                 _mutex.Release();
             }
-            return null;
         }
 
 
@@ -480,7 +504,7 @@ namespace MainClient.Common
                                         else
                                         {
                                             if (Regex.IsMatch(url, @"regionCode=[\w]*[^&]?"))
-                                                url = Regex.Replace(url, @"area=[\w]*[^&]?", $"regionCode={area_prov["provinceCode"]}");
+                                                url = Regex.Replace(url, @"regionCode=[\w]*[^&]?", $"regionCode={area_prov["provinceCode"]}");
                                             else
                                                 url = url += $"&regionCode={area_prov["provinceCode"]}";
                                         }
@@ -488,7 +512,7 @@ namespace MainClient.Common
                                     else
                                     {
                                         if (Regex.IsMatch(url, @"regionCode=[\w]*[^&]?"))
-                                            url = Regex.Replace(url, @"area=[\w]*[^&]?", $"regionCode={area_prov["provinceCode"]}");
+                                            url = Regex.Replace(url, @"regionCode=[\w]*[^&]?", $"regionCode={area_prov["provinceCode"]}");
                                         else
                                             url = url += $"&regionCode={area_prov["provinceCode"]}";
                                     }

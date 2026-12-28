@@ -45,15 +45,6 @@ namespace Updater
                     });
                 }
             });
-
-
-            var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
-            if (args.Length > 0)
-            {
-                string zipPath = args[0];
-                MessageBox.Show(zipPath);
-            }
-
         }
 
 

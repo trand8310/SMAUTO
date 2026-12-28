@@ -12,6 +12,19 @@ namespace HumanTouchP3.Input
     }
 
     /// <summary>
+    /// 真机安卓电容屏的触点几何与压力上报特征分类。
+    /// </summary>
+    public enum TouchContactStyle
+    {
+        /// <summary>主流国产安卓屏（如小米/OPPO/vivo/荣耀/华为实测）：radiusX=0, radiusY=0, rotationAngle=0, force=1.0。</summary>
+        AndroidZeroAreaFixedForce,
+        /// <summary>上报真实指腹面积（10~22 CSS px）但不上报连续压力的安卓屏：force=1.0, rotationAngle=0。</summary>
+        AndroidFingerAreaFixedForce,
+        /// <summary>上报真实指腹面积与粗量化压力步阶的安卓屏：radius=10~22 CSS px, rotationAngle=0。</summary>
+        AndroidFingerAreaPressure
+    }
+
+    /// <summary>
     /// 描述“设备/输入链路”的触摸采样特征。
     /// HumanUserProfile 描述人；TouchDeviceProfile 描述设备，两者不要混在一起。
     /// </summary>
@@ -28,6 +41,9 @@ namespace HumanTouchP3.Input
         /// <summary>本 Profile 来自 Generic、品牌基线、精确型号、Desktop CDP 适配还是实测校准。</summary>
         public TouchDeviceProfileSource Source { get; init; } = TouchDeviceProfileSource.GenericAndroid;
 
+        /// <summary>触点面积/压力/角度上报模式，默认贴合主流安卓真机（显式 0 面积 + 固定 force=1）。</summary>
+        public TouchContactStyle ContactStyle { get; init; } = TouchContactStyle.AndroidZeroAreaFixedForce;
+
         public int MaxTouchPoints { get; init; } = 5;
         public double MinSamplingHz { get; init; } = 80;
         public double MaxSamplingHz { get; init; } = 120;
@@ -35,8 +51,8 @@ namespace HumanTouchP3.Input
         public double SamplingAutocorrelation { get; init; } = 0.58;
         public double CoalescedSampleChance { get; init; } = 0.025;
         public bool SupportsForce { get; init; } = true;
-        public bool SupportsTouchArea { get; init; } = true;
-        public bool SupportsRotationAngle { get; init; } = true;
+        public bool SupportsTouchArea { get; init; } = false;
+        public bool SupportsRotationAngle { get; init; } = false;
         public double ForceScale { get; init; } = 1.0;
         public double RadiusScale { get; init; } = 1.0;
         public double RotationScale { get; init; } = 1.0;

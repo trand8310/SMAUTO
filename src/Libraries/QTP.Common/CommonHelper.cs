@@ -66,7 +66,9 @@ namespace QTP.Common
 
         public static TimeSpan GetRandomizedInterval(int minutes, int maxRandomSeconds)
         {
-            return TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(Random.Shared.Next(-180, 180));
+            int bound = Math.Abs(maxRandomSeconds);
+            int delta = bound == 0 ? 0 : Random.Shared.Next(-bound, bound + 1);
+            return TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(delta);
         }
 
 
@@ -87,9 +89,8 @@ namespace QTP.Common
 
         public static string HmacSha1Sign(byte[] input, byte[] key)
         {
-            HMACSHA1 myhmacsha1 = new HMACSHA1(key);
-            MemoryStream stream = new MemoryStream(input);
-            return myhmacsha1.ComputeHash(stream).Aggregate("", (s, e) => s + String.Format("{0:x2}", e), s => s);
+            using var myhmacsha1 = new HMACSHA1(key);
+            return Convert.ToHexString(myhmacsha1.ComputeHash(input)).ToLowerInvariant();
         }
 
         public static string ComputeSha1Hash(string input)
@@ -407,21 +408,20 @@ namespace QTP.Common
         }
         public static void KillProcExec(int procId)
         {
-            string cmd = string.Format("taskkill /f /t /im {0}", procId); //强制结束指定进程
-            Process ps = null;
+            if (procId <= 0) return;
             try
             {
-                ps = ExecCmd();
-                ps.Start();
-                ps.StandardInput.WriteLine(cmd + "&exit");
+                using var ps = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "taskkill.exe",
+                    Arguments = $"/f /t /pid {procId}",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                ps?.WaitForExit(5000);
             }
             catch
             {
-
-            }
-            finally
-            {
-                ps.Close();
             }
         }
 
@@ -733,29 +733,25 @@ namespace QTP.Common
         /// </summary>
         public static void KillAllChromeProcess()
         {
-            try
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            foreach (var process in Process.GetProcessesByName("chrome"))
             {
-                List<Process> list = new List<Process>();
-                list.AddRange(Process.GetProcessesByName("chrome").Where(w => w.MainModule.FileName.StartsWith(AppDomain.CurrentDomain.BaseDirectory)));
-                foreach (var process in list)
+                using (process)
                 {
                     try
                     {
-                        process.Kill();
+                        var fileName = process.MainModule?.FileName;
+                        if (!string.IsNullOrEmpty(fileName) &&
+                            fileName.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
                     }
-                    catch (Exception)
+                    catch
                     {
-
-
                     }
                 }
             }
-            catch (Exception)
-            {
-
-
-            }
-
         }
 
 

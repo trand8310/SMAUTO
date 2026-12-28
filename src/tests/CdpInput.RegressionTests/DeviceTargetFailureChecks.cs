@@ -52,7 +52,8 @@ internal static class DeviceTargetFailureChecks
                     var id = command.GetProperty("id").GetInt32();
                     var method = command.GetProperty("method").GetString();
                     var session = command.TryGetProperty("sessionId", out var s) ? s.GetString() : null;
-                    if (session is "closing-page" or "old-swap" && method == "Emulation.setTouchEmulationEnabled")
+                    if (session is "closing-page" or "old-swap" &&
+                        (method == "Emulation.setTouchEmulationEnabled" || method == "Runtime.runIfWaitingForDebugger"))
                         await Send(new { id, error = new { code = -32001, message = "Session with given id not found" } });
                     else await Send(new { id, result = new { } });
                     if (method == "Target.setAutoAttach" && command.GetProperty("params").GetProperty("autoAttach").GetBoolean())

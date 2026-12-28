@@ -15,8 +15,8 @@ void Check(bool ok, string name) { if (!ok) throw new Exception(name); checks++;
 TaskConfig Config(string json = "{}", string ua = "Android Chrome Mobile") => new()
 { Sw = 412, Sh = 915, DeviceScale = 2.625f, Os = 1, TaskArgs = JObject.Parse(json), UserAgent = ua };
 var profile = DeviceDisplayProfile.From(Config());
-Check(profile.AvailableHeight == 835 && profile.ViewportHeight == 811, "默认可用区域和网页视口分别扣除对应栏位");
-Check(DeviceDisplayProfile.From(Config(ua: "Android; wv) Chrome Mobile")).ViewportHeight == 811, "当前 WebView 默认使用相同的栏位配置");
+Check(profile.AvailableHeight == 859 && profile.ViewportHeight == 759, "默认可用区域和网页视口分别扣除四栏高度（36+52+48+20）");
+Check(DeviceDisplayProfile.From(Config(ua: "Android; wv) Chrome Mobile")).ViewportHeight == 759, "当前 WebView 默认使用相同的栏位配置");
 var explicitProfile = DeviceDisplayProfile.From(Config("{dev:{availHeight:867,viewportHeight:800,windowWidth:640,windowHeight:1040}}"));
 Check(explicitProfile.AvailableHeight == 867 && explicitProfile.ViewportHeight == 800 && explicitProfile.WindowWidth == 640, "支持明确覆盖屏幕可用区域、视口及 Windows 窗口尺寸");
 var oldCulture = CultureInfo.CurrentCulture;
@@ -28,8 +28,15 @@ using (var cancel = new CancellationTokenSource())
 {
     var worker = new QTP.Plugins.SMAdTask(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
     var build = typeof(QTP.Plugins.SMAdTask).GetMethod("BuildTaskConfig", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    var input = JObject.Parse("{os:1,kernelVersion:'135',cacheName:'display-test',task:{id:1,url:'about:blank'},dev:{sw:1080,sh:2400,ua:'Android Chrome Mobile',dpr:3}}");
+    var input = JObject.Parse("{os:1,kernelVersion:'135.0.7049.111',cacheName:'display-test',task:{id:1,url:'about:blank'},dev:{sw:1080,sh:2400,ua:'Android Chrome Mobile',make:'Huawei',model:'CTR-L91',ratio:2.44375}}");
     var config = (TaskConfig)build.Invoke(worker, new object[] { "display-test", input, cancel })!;
+    var expectedSeed = SMAd.PlaywrightHumanInput.StableSeed.CreateWithNetwork(input);
+    var expectedMatched = SMAd.AndroidViewportMatcher.Match(1080, 2400, "Huawei", "CTR-L91", expectedSeed);
+    Check(config.DeviceScale == expectedMatched.DeviceScaleFactor && config.Sw == expectedMatched.CssWidth && config.Sh == expectedMatched.CssHeight &&
+        Math.Abs(config.DeviceScale - 2.44375f) > 0.05f, "忽略接口 dev.ratio，使用 AndroidViewportMatcher 计算的市场合理 DPR");
+    input["dev"]!["dpr"] = 3;
+    input["dev"]!["model"] = "23117RK66C";
+    config = (TaskConfig)build.Invoke(worker, new object[] { "display-test", input, cancel })!;
     Check(config.Sw == 360 && config.Sh == 800 && config.DeviceScale == 3, "明确 DPR 时根据物理分辨率生成 CSS 屏幕尺寸");
     input["dev"]!["cssWidth"] = 400; input["dev"]!["cssHeight"] = 900;
     config = (TaskConfig)build.Invoke(worker, new object[] { "display-test", input, cancel })!;
@@ -38,9 +45,14 @@ using (var cancel = new CancellationTokenSource())
     var buildArgs = typeof(QTP.Plugins.SMAdTask).GetMethod("BuildChromiumArgs", BindingFlags.Instance | BindingFlags.NonPublic)!;
     var parameters = new object?[] { config, null };
     var switches = (List<string>)buildArgs.Invoke(worker, parameters)!;
-    Check(switches.Contains("--screen-avail-size=412,867") && switches.Contains("--window-size=640,1040") &&
-        switches.Contains("--force-device-scale-factor=1") && switches.Contains("--device-pixel-ratio=2.625"),
-        "启动参数分别使用可用屏幕、窗口尺寸及独立于宿主缩放的 DPR");
+    Check(switches.Contains("--screen-avail-size=412,867") &&
+        switches.Contains("--status-bar-height=36") && switches.Contains("--address-bar-height=52") &&
+        switches.Contains("--bottom-bar-height=48") && switches.Contains("--nav-bar-height=20") &&
+        switches.Contains("--mobile-autohide-toolbar") && switches.Contains("--devtools-passive") &&
+        switches.Contains("--product-model=\"23117RK66C\"") &&
+        switches.Contains("--device-pixel-ratio=2.625") &&
+        !switches.Contains("--disable-gpu") && !switches.Contains("--force-color-profile=srgb"),
+        "启动参数使用 chromium135_v2 四栏配置、独立 DPR、被动 CDP 且不强开软件渲染");
     Check(switches.Contains("--hardware-concurrency=8") && switches.Contains("--device-memory=8") &&
         switches.Any(x => x.StartsWith("--storage-quota=", StringComparison.Ordinal)),
         "缺失 CPU、内存和存储时仍能生成启动参数");
@@ -48,6 +60,167 @@ using (var cancel = new CancellationTokenSource())
     switches = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
     Check(switches.Contains("--hardware-concurrency=8") && switches.Any(x => x.StartsWith("--storage-quota=", StringComparison.Ordinal)),
         "CPU 为零及存储为 JSON null 时仍使用默认值");
+
+    // 验证 deviceMemory 严格量化到真机 Chrome 2 的幂档位（6->4, 12->8, 3->2, 1->1）
+    foreach (var (ramVal, expectedMem) in new[] { ("6", 4), ("12", 8), ("16", 8), ("3", 2), ("1", 1), ("4", 4), ("8", 8) })
+    {
+        input["dev"]!["ram"] = ramVal;
+        var memSwitches = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
+        Check(memSwitches.Contains($"--device-memory={expectedMem}"), $"ram={ramVal} 规范化为 --device-memory={expectedMem}");
+    }
+
+    // 验证同一设备 + 同一网络多次构建启动参数完全一致，切换不同 IP 时即使 dev.fingerprint 相同也会自动分化
+    input["dev"]!["ram"] = "6,8";
+    input["dev"]!["storage"] = "256";
+    input["dev"]!["fingerprint"] = 1388663;
+    input["realIp"] = "118.248.225.244";
+    input["ipInfo"] = JObject.Parse("{ip:'118.248.225.244',timezone:'Asia/Shanghai',isp:'China Telecom',city:'Shanghai'}");
+    var firstRun = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
+    var secondRun = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
+    Check(firstRun.SequenceEqual(secondRun), "同一设备+同一网络多次构建的启动参数完全稳定一致");
+
+    var fpIpA = firstRun.First(x => x.StartsWith("--fingerprint=", StringComparison.Ordinal));
+    input["realIp"] = "202.96.128.86";
+    input["ipInfo"] = JObject.Parse("{ip:'202.96.128.86',timezone:'Asia/Shanghai',isp:'China Unicom',city:'Guangzhou'}");
+    var otherIpRun = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
+    var fpIpB = otherIpRun.First(x => x.StartsWith("--fingerprint=", StringComparison.Ordinal));
+    Check(fpIpA != fpIpB && fpIpA != "--fingerprint=1388663" && fpIpB != "--fingerprint=1388663",
+        "同一设备（含相同 dev.fingerprint）在不同 IP 下自动派生不同指纹种子，避免跨 IP 撞车");
+
+    input["realIp"] = "118.248.225.244";
+    input["ipInfo"] = JObject.Parse("{ip:'118.248.225.244',timezone:'Asia/Shanghai',isp:'China Telecom',city:'Shanghai'}");
+    var backToIpARun = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
+    Check(backToIpARun.SequenceEqual(firstRun), "切回原 IP 后指纹种子与全部派生参数精确复现");
+
+    // 验证禁用 HTTPS-First 拦截页特性
+    var disableFeat = firstRun.FirstOrDefault(x => x.StartsWith("--disable-features=", StringComparison.Ordinal)) ?? "";
+    Check(disableFeat.Contains("HttpsFirstBalancedMode") && disableFeat.Contains("HttpsFirstModeIncognito") && disableFeat.Contains("HttpsUpgrades"),
+        "禁用 HTTPS-First 拦截页避免打开 HTTP 链接弹出不支持安全连接提示");
+
+    // 验证网络参数符合 Chrome Blink 量化规范（rtt 为 25/50ms 整数倍，downlink 为 0.05 步进且 <= 10.0）
+    var netArg = firstRun.First(x => x.StartsWith("--netinfo=", StringComparison.Ordinal));
+    var netParts = netArg["--netinfo=".Length..].Split(',');
+    int parsedRtt = int.Parse(netParts[2], CultureInfo.InvariantCulture);
+    double parsedDownlink = double.Parse(netParts[3], CultureInfo.InvariantCulture);
+    Check(netParts[0] == "4g" && (netParts[1] is "wifi" or "cellular") &&
+        parsedRtt >= 50 && parsedRtt <= 150 && parsedRtt % 25 == 0 &&
+        parsedDownlink >= 2.5 && parsedDownlink <= 10.0 &&
+        Math.Abs(Math.Round(parsedDownlink * 20.0) - parsedDownlink * 20.0) < 1e-6,
+        "网络参数按 Wi-Fi/4G 分档并严格符合 Chrome rtt/downlink 量化规范");
+
+    // 验证电量昼夜时段分布（上午高电低充电率 vs 夜间高充电率）与物理一致性
+    var morningUtc = new DateTime(2026, 12, 27, 1, 15, 0, DateTimeKind.Utc); // 09:15 Asia/Shanghai
+    var nightUtc = new DateTime(2026, 12, 27, 15, 15, 0, DateTimeKind.Utc);   // 23:15 Asia/Shanghai
+    int morningCharge = 0, nightCharge = 0;
+    double morningDischargeSum = 0; int morningDischargeCount = 0;
+    for (int seed = 1000; seed < 1100; seed++)
+    {
+        var mBat = SMAd.MobileEnvironmentProfile.BuildBatteryArgument(seed, "Asia/Shanghai", morningUtc)["--battery=".Length..].Split(',');
+        var nBat = SMAd.MobileEnvironmentProfile.BuildBatteryArgument(seed, "Asia/Shanghai", nightUtc)["--battery=".Length..].Split(',');
+        double mLvl = double.Parse(mBat[3], CultureInfo.InvariantCulture);
+        if (mBat[0] == "1") morningCharge++;
+        else { morningDischargeSum += mLvl; morningDischargeCount++; }
+        if (nBat[0] == "1") nightCharge++;
+    }
+    Check(nightCharge > morningCharge && (morningDischargeSum / morningDischargeCount) >= 0.72,
+        "电量昼夜模型符合真机作息（上午高电低充，夜间高充电率）");
+
+    // 验证运营商名称映射（电信/联通/移动 -> --carrier）
+    Check(firstRun.Contains("--carrier=\"中国电信\"") && otherIpRun.Contains("--carrier=\"中国联通\""),
+        "IP 运营商自动映射为顶部状态栏 --carrier（中国电信 / 中国联通）");
+    Check(SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'中国移动'}"), "Asia/Shanghai") == "中国移动" &&
+        SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'China Mobile Communications'}"), "Asia/Shanghai") == "中国移动" &&
+        SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'联通'}"), "Asia/Shanghai") == "中国联通" &&
+        SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'电信'}"), "Asia/Shanghai") == "中国电信",
+        "支持中英文运营商名称标准化映射（移动/联通/电信）");
+
+    // 验证真实指纹库样本规范化：国产壳 -> Android WebView（不塞假 --brand-version）、osv 对齐 UA、Adreno 补 (TM)、IMG/HiSilicon 规范化、Chrome>135 钳制
+    var redmiTask = JObject.Parse(@"{
+        os: 1, kernelVersion: '135.0.7049.111', cacheName: 'redmi-norm',
+        realIp: '118.248.225.244', ipInfo: { ip: '118.248.225.244', timezone: 'Asia/Shanghai', isp: 'China Mobile' },
+        task: { id: 2, url: 'about:blank' },
+        dev: {
+            name: 'Redmi Note 17 Pro New Edition', make: 'Xiaomi', model: '2607DRA18G',
+            sw: 1280, sh: 2772, osv: '14', vendor: 'Qualcomm', gpu: 'Adreno 710', cpu: 8, ram: 8, storage: 256,
+            brand: 'XiaoMiBrowser', brand_version: '21.0.1061111',
+            ua: 'Mozilla/5.0 (Linux; U; Android 16; zh-cn; 2607DRA18G Build/BP2A.250605.031.A3) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.79 Mobile Safari/537.36 XiaoMi/MiuiBrowser/21.0.1061111'
+        }
+    }");
+    var redmiCfg = (TaskConfig)build.Invoke(worker, new object[] { "redmi-norm", redmiTask, cancel })!;
+    var redmiArgs = (List<string>)buildArgs.Invoke(worker, new object?[] { redmiCfg, null })!;
+    Check(redmiArgs.Contains("--brand=\"Android WebView\"") &&
+        !redmiArgs.Any(x => x.StartsWith("--brand-version=", StringComparison.Ordinal)) &&
+        redmiArgs.Contains("--platform-version=\"16.0.0\"") &&
+        redmiArgs.Contains("--webgl-vendor=\"Qualcomm\"") &&
+        redmiArgs.Contains("--webgl-renderer=\"Adreno (TM) 710\"") &&
+        redmiArgs.Contains("--carrier=\"中国移动\""),
+        "国产壳浏览器按真机映射为 Android WebView（无假 brand-version），同步对齐 osv=16 与 Adreno (TM) 710");
+
+    var futureUa = SMAd.DeviceFingerprintNormalizer.NormalizeAndroidUserAgent(
+        "Mozilla/5.0 (Linux; Android 15; X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.7559.10 Mobile Safari/537.36", true);
+    var (imgV, imgR) = SMAd.DeviceFingerprintNormalizer.NormalizeWebGl("IMG", "BXM-8-256", "Android WebView", "", false);
+    var (hwV, hwR) = SMAd.DeviceFingerprintNormalizer.NormalizeWebGl("Maleoon", "Maleoon 910", "Android WebView", "", false);
+    Check(futureUa.Contains("Chrome/144.0.7559.10") &&
+        imgV == "Imagination Technologies" && imgR == "PowerVR BXM-8-256" &&
+        hwV == "HUAWEI" && hwR == "Maleoon 910",
+        "严格保留设备库原始 Chrome 版本不钳制，IMG/Maleoon 厂商名自动规范化");
+
+    // 验证 1.5K 与细长外屏边界修复 + 75/25 显示大小分布
+    var slimTall = SMAd.AndroidViewportMatcher.Match(1080, 2832, "Huawei", "VDE-AL00", 12345);
+    var k15a = SMAd.AndroidViewportMatcher.Match(1220, 2712, "Xiaomi", "2311DRK48C", 12345);
+    var k15b = SMAd.AndroidViewportMatcher.Match(1216, 2640, "Oppo", "PKB110", 12345);
+    Check(!slimTall.IsFallback && !slimTall.IsSuspiciousInput && slimTall.CssWidth >= 355 && slimTall.CssWidth <= 415 &&
+        k15a.CssWidth >= 355 && k15a.CssWidth <= 415 && k15b.CssWidth >= 355 && k15b.CssWidth <= 415,
+        "1080x2832 细长外屏与 1216/1220 1.5K 屏无回退且 CSS 宽严格在 355~415px");
+
+    var factoryDpr = SMAd.AndroidViewportMatcher.Match(1280, 2772, "Xiaomi", "2607DRA18G").DeviceScaleFactor;
+    int sameAsFactory = 0, altDpr = 0;
+    for (int s = 1; s <= 200; s++)
+    {
+        var r = SMAd.AndroidViewportMatcher.Match(1280, 2772, "Xiaomi", "2607DRA18G", s * 7919);
+        if (Math.Abs(r.DeviceScaleFactor - factoryDpr) < 0.001f) sameAsFactory++;
+        else altDpr++;
+    }
+    Check(sameAsFactory >= 120 && sameAsFactory <= 180 && altDpr >= 20,
+        $"同型号在不同用户种子下自然呈现 75/25 显示大小分布（默认={sameAsFactory}/200，相邻档位={altDpr}/200）");
+
+    // 动态 js_memory_info 与命令行转义验证
+    var jsMemA = QTP.Plugins.SMAdTask.BuildJsMemoryInfoArgument(4, 1001);
+    var jsMemB = QTP.Plugins.SMAdTask.BuildJsMemoryInfoArgument(8, 2002);
+    var partsA = jsMemA.Split('"')[1].Split('|').Select(long.Parse).ToArray();
+    var partsB = jsMemB.Split('"')[1].Split('|').Select(long.Parse).ToArray();
+    Check(jsMemA != jsMemB && partsA[0] < partsA[1] && partsA[1] < partsA[2] && partsB[2] > partsA[2],
+        "js_memory_info 按内存档位与种子动态生成且严格满足 used < total < limit");
+
+    var escaped = QTP.Plugins.SMAdTask.FormatQuotedSwitch("--webgl-renderer", "ANGLE (\"Adreno\")\n750");
+    Check(escaped == "--webgl-renderer=\"ANGLE (\\\"Adreno\\\") 750\"",
+        "命令行引号参数安全转义双引号与换行符");
+
+    // HumanTouchP3 真机面板特征验证（MaxTouchPoints=5、显式 0 面积或真实指腹半径、rotationAngle=0）
+    var pXiaomi = HumanTouchP3.Input.TouchDeviceProfiles.Resolve("Xiaomi", "23117RK66C");
+    var pOppo = HumanTouchP3.Input.TouchDeviceProfiles.Resolve("Oppo", "PEGM10");
+    var pVivo = HumanTouchP3.Input.TouchDeviceProfiles.Resolve("Vivo", "V2309A");
+    Check(pXiaomi.MaxTouchPoints == 5 && pOppo.MaxTouchPoints == 5 && pVivo.MaxTouchPoints == 5 &&
+        !pXiaomi.SupportsRotationAngle && !pOppo.SupportsRotationAngle && !pVivo.SupportsRotationAngle,
+        "各品牌触控基线统一 MaxTouchPoints=5 且关闭虚假旋转角");
+
+    var zeroSession = new HumanTouchP3.Input.HumanTouchSession(
+        HumanTouchP3.Input.HumanUserProfile.CreateRandom(42),
+        new HumanTouchP3.Input.TouchDeviceProfile { ContactStyle = HumanTouchP3.Input.TouchContactStyle.AndroidZeroAreaFixedForce, SupportsTouchArea = false, SupportsRotationAngle = false },
+        42);
+    var zeroPlan = new HumanTouchP3.Input.GesturePlanner().Plan(zeroSession, 412, 800, new HumanTouchP3.Input.HumanTouchRequest());
+    var zeroSamples = new HumanTouchP3.Input.BiomechanicsModel().Apply(zeroSession, zeroPlan, new HumanTouchP3.Input.KinematicsEngine().GenerateBaseTrajectory(zeroSession, zeroPlan));
+    Check(zeroSamples.All(s => s.RadiusX == 0 && s.RadiusY == 0 && s.Force == 1.0 && s.RotationAngle == 0),
+        "主流安卓零面积模式滑动全程输出 radiusX/Y=0、force=1.0、rotationAngle=0");
+
+    var areaSession = new HumanTouchP3.Input.HumanTouchSession(
+        HumanTouchP3.Input.HumanUserProfile.CreateRandom(42),
+        new HumanTouchP3.Input.TouchDeviceProfile { ContactStyle = HumanTouchP3.Input.TouchContactStyle.AndroidFingerAreaFixedForce, SupportsTouchArea = true, SupportsRotationAngle = false },
+        42);
+    var areaPlan = new HumanTouchP3.Input.GesturePlanner().Plan(areaSession, 412, 800, new HumanTouchP3.Input.HumanTouchRequest());
+    var areaSamples = new HumanTouchP3.Input.BiomechanicsModel().Apply(areaSession, areaPlan, new HumanTouchP3.Input.KinematicsEngine().GenerateBaseTrajectory(areaSession, areaPlan));
+    Check(areaSamples.All(s => s.RadiusX >= 9.5 && s.RadiusX <= 23.0 && s.RadiusY >= 9.5 && s.RadiusY <= 25.0 && s.Force == 1.0 && s.RotationAngle == 0),
+        "指腹面积模式输出真实 9.5~25 CSS px 触控半径且 rotationAngle=0");
 }
 if (args.Length > 0)
 {

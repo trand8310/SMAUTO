@@ -188,13 +188,13 @@ namespace HumanTouchP3.Input
 
         private static void SafeLog(Action<string>? log, string message) { try { log?.Invoke(message); } catch { } }
 
-        private static async Task ReleaseLoggedAsync(ICDPSession cdp, bool canceled, Action<string>? log)
+        private async Task ReleaseLoggedAsync(ICDPSession cdp, bool canceled, Action<string>? log)
         {
             var clock = Stopwatch.StartNew();
             var type = canceled ? "touchCancel" : "touchEnd";
             try
             {
-                await CdpTouchRuntime.ReleaseTouchAsync(cdp, canceled);
+                await CdpTouchRuntime.ReleaseTouchAsync(cdp, canceled, NextMonotonicUnixTimestamp());
                 if (clock.ElapsedMilliseconds >= 250) SafeLog(log, $"CDP touch slow: type={type}, elapsedMs={clock.ElapsedMilliseconds}");
             }
             catch (Exception ex)
@@ -209,37 +209,36 @@ namespace HumanTouchP3.Input
             while (true)
             {
                 double remaining = targetMs - stopwatch.Elapsed.TotalMilliseconds;
-                if (remaining <= 0.20) return;
-                if (remaining > 3.0)
+                if (remaining <= 0.35) return;
+                if (remaining > 2.5)
                 {
-                    int sleep = Math.Max(1, (int)Math.Floor(remaining - 1.4));
+                    int sleep = Math.Max(1, (int)Math.Floor(remaining - 1.2));
                     await Task.Delay(sleep, cancellationToken);
                 }
                 else
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    Thread.SpinWait(60);
+                    await Task.Yield();
                 }
             }
         }
 
         private Task SendPointAsync(ICDPSession cdp, string type, TouchSample sample, TouchDeviceProfile device)
         {
+            bool reportArea = device.SupportsTouchArea &&
+                              device.ContactStyle != TouchContactStyle.AndroidZeroAreaFixedForce;
+            // 显式传递 radiusX/Y（无面积模式显式传 0 覆盖 Chromium InputHandler 的 1.0 默认值），
+            // 以及 rotationAngle=0 和 force，使页面 TouchEvent/PointerEvent 完全贴合真机安卓。
             var point = new Dictionary<string, object>
             {
                 ["x"] = Math.Round(sample.Point.X, 2),
                 ["y"] = Math.Round(sample.Point.Y, 2),
-                ["id"] = 0
+                ["id"] = 0,
+                ["radiusX"] = reportArea ? Math.Round(sample.RadiusX, 2) : 0.0,
+                ["radiusY"] = reportArea ? Math.Round(sample.RadiusY, 2) : 0.0,
+                ["rotationAngle"] = device.SupportsRotationAngle ? Math.Round(sample.RotationAngle, 2) : 0.0,
+                ["force"] = device.SupportsForce ? Math.Round(sample.Force, 3) : 0.0
             };
-            if (device.SupportsTouchArea)
-            {
-                point["radiusX"] = Math.Round(sample.RadiusX, 2);
-                point["radiusY"] = Math.Round(sample.RadiusY, 2);
-            }
-            if (device.SupportsForce)
-                point["force"] = Math.Round(sample.Force, 3);
-            if (device.SupportsRotationAngle)
-                point["rotationAngle"] = Math.Round(sample.RotationAngle, 2);
 
             var payload = new Dictionary<string, object>
             {

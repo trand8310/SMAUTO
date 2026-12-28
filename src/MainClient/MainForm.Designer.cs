@@ -252,7 +252,7 @@
             textBox_DevApiUrl.Name = "textBox_DevApiUrl";
             textBox_DevApiUrl.Size = new Size(641, 30);
             textBox_DevApiUrl.TabIndex = 74;
-            textBox_DevApiUrl.Text = "http://117.21.200.18:9000/api/fingerprint.php";
+            textBox_DevApiUrl.Text = "http://211.154.24.179:9000/api/fingerprint.php";
             // 
             // label14
             // 

@@ -114,8 +114,22 @@ namespace HumanTouchP3.Input
 
                 double velocityNorm = Math.Clamp(src.velocity / peakVelocity, 0, 1.5);
 
-                double force = 0;
-                if (device.SupportsForce)
+                bool reportArea = device.SupportsTouchArea &&
+                                  device.ContactStyle != TouchContactStyle.AndroidZeroAreaFixedForce;
+                bool variablePressure = device.SupportsForce &&
+                                        device.ContactStyle == TouchContactStyle.AndroidFingerAreaPressure;
+
+                double force;
+                if (!device.SupportsForce)
+                {
+                    force = 0;
+                }
+                else if (!variablePressure)
+                {
+                    // 绝大多数安卓电容屏触控按下/移动期间恒报 force=1.0（抬手由内核置 0）
+                    force = 1.0;
+                }
+                else
                 {
                     double pressIn = RandomMath.SmoothStep(0.00, 0.12, t);
                     double liftOut = 1.0 - RandomMath.SmoothStep(
@@ -132,58 +146,60 @@ namespace HumanTouchP3.Input
                         tauMs: 70,
                         sigma: 0.018);
 
-                    double min = plan.Mode == HumanSwipeMode.Fling ? 0.46 : 0.42;
-                    double max = plan.Mode == HumanSwipeMode.Reading ? 0.82 : 0.86;
-
-                    // 快速移动阶段压力通常略小，避免 pressure 与运动完全无关。
+                    double min = plan.Mode == HumanSwipeMode.Fling ? 0.42 : 0.38;
+                    double max = plan.Mode == HumanSwipeMode.Reading ? 0.84 : 0.88;
                     double speedRelief = 1.0 - Math.Clamp(velocityNorm * 0.055, 0, 0.075);
 
-                    force = Math.Clamp(
+                    double rawForce = Math.Clamp(
                         (min + (max - min) * body + pressureNoise) *
                         speedRelief *
                         user.ForceBias *
                         forceSessionScale *
                         device.ForceScale,
-                        0.05,
+                        0.15,
                         1.0);
+
+                    // 真实 Linux ABS_MT_PRESSURE 驱动常呈 0.02~0.04 步阶量化
+                    force = Math.Clamp(Math.Round(rawForce * 25.0) / 25.0, 0.12, 1.0);
                 }
 
-                double rx = 1;
-                double ry = 1;
+                double rx = 0;
+                double ry = 0;
 
-                if (device.SupportsTouchArea)
+                if (reportArea)
                 {
                     radiusNoiseX = UpdateCorrelatedNoise(
                         r,
                         radiusNoiseX,
                         dtMs,
                         tauMs: 85,
-                        sigma: 0.08);
+                        sigma: 0.25);
 
                     radiusNoiseY = UpdateCorrelatedNoise(
                         r,
                         radiusNoiseY,
                         dtMs,
                         tauMs: 85,
-                        sigma: 0.08);
+                        sigma: 0.25);
 
-                    double pressureExpansion = device.SupportsForce
-                        ? (force - 0.55) * 0.78
+                    double pressureExpansion = variablePressure
+                        ? (force - 0.55) * 2.2
                         : 0;
 
                     double liftShrink =
                         1.0 -
-                        0.18 * RandomMath.SmoothStep(0.82, 1.0, t);
+                        0.12 * RandomMath.SmoothStep(0.84, 1.0, t);
 
+                    // 真实安卓手指触控半径通常在 10~22 CSS px（指腹 ~8-13mm ÷ DPR）
                     rx = Math.Clamp(
                         (baseRadius + pressureExpansion + radiusNoiseX) * liftShrink,
-                        1.8,
-                        7.2);
+                        9.5,
+                        23.0);
 
                     ry = Math.Clamp(
                         (baseRadius * aspect + pressureExpansion + radiusNoiseY) * liftShrink,
-                        1.8,
-                        7.5);
+                        9.5,
+                        25.0);
                 }
 
                 double rotation = 0;

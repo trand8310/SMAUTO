@@ -14,16 +14,7 @@ namespace Updater
         [STAThread]
         static async Task Main(string[] args)
         {
-            ClearLocalChromeProcesses();
             var appDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
-            if (System.IO.Directory.Exists(appDir))
-            {
-                var handleExePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sysinternals", "handle.exe");
-                if (File.Exists(handleExePath))
-                {
-                    HandleExeHelper.UnlockDirectoryByHandleExe(handleExePath, appDir, new string[] { "smaide.exe" });
-                }
-            }
             EnsureRdpClipRunning();
             var packagesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "packages");
             if (!Directory.Exists(packagesDir))
@@ -217,7 +208,13 @@ namespace Updater
 
                 await WaitForExitAsync(appExePath);
 
-                // 等完主程序退出后，再做一次定向清锁
+                // 等主程序优雅退出后，再清理残余浏览器和目录锁
+                ClearLocalChromeProcesses();
+                var handleExePath = Path.Combine(baseDir, "sysinternals", "handle.exe");
+                if (Directory.Exists(appDir) && File.Exists(handleExePath))
+                {
+                    HandleExeHelper.UnlockDirectoryByHandleExe(handleExePath, appDir, new string[] { "smaide.exe", "explorer.exe" });
+                }
                 ClearLockApp(appDir);
 
                 DeleteDirectoryWithRetry(tmpDir, retryCount: 10, delayMs: 500);
@@ -228,8 +225,10 @@ namespace Updater
                 if (Directory.Exists(appDir))
                 {
                     CopyPreservedFiles(appDir, tmpDir, new[] { "appsettings.json", "appsettings.user.json" });
-                   
-                    CopyDirectory(Path.Combine(appDir, "Data"), Path.Combine(tmpDir, "Data"));
+
+                    var oldDataDir = Path.Combine(appDir, "Data");
+                    if (Directory.Exists(oldDataDir))
+                        CopyDirectory(oldDataDir, Path.Combine(tmpDir, "Data"));
 
 
                     // 当更新的版本中不含浏览器目录时，把当前版本浏览器目录拷贝到新版本中
@@ -382,8 +381,9 @@ namespace Updater
                         if (p.HasExited)
                             continue;
 
-                        // 避免把自己 smaide 干掉
-                        if (string.Equals(p.ProcessName, "smaide", StringComparison.OrdinalIgnoreCase))
+                        // 避免把自己 smaide 或系统桌面 explorer 干掉
+                        if (string.Equals(p.ProcessName, "smaide", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(p.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         Log($"Killing locking process: {p.Id} - {p.ProcessName}");

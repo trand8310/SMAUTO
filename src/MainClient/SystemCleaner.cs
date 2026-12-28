@@ -180,10 +180,11 @@ namespace MainClient
                     proc.Dispose();
                 }
             }
+            // 切勿对 explorer.exe 使用 /T（进程树强杀会把桌面拉起的 MainClient 等子进程一并终止）
             using var killer = Process.Start(new ProcessStartInfo
             {
                 FileName = "taskkill",
-                Arguments = $"/F /IM \"{exeName}\" /T",
+                Arguments = $"/F /IM \"{exeName}\"",
                 CreateNoWindow = true,
                 UseShellExecute = false
             });

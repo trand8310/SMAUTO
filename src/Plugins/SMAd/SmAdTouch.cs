@@ -81,24 +81,67 @@ public static class SmAdTouch
     {
         var b = Get(page);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, b.Token);
-        deadline.CancelAfter(10000);
+        int budgetMs = Math.Clamp(15000 + text.Length * 180, 15000, 60000);
+        deadline.CancelAfter(budgetMs);
         var ct = deadline.Token;
         using var input = await HumanInputCoordinator.AcquireAsync(b.Human.Session, ct);
         if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active page changed before keyboard input.");
         using var lease = await CdpTouchRuntime.AcquireAsync(b.Session, ct);
-        // Each key has a bounded native timeout. Cancellation cannot leave a background typing task.
         if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active binding changed before keyboard input.");
-        await target.FillAsync("", new() { Timeout = 2000 });
-        foreach (var character in text.EnumerateRunes())
+
+        // 聚焦输入框并把光标移到末尾（避免 FillAsync 触发桌面 Control+A 全选特征）
+        await target.FocusAsync(new() { Timeout = 2000 }).WaitAsync(ct);
+        int existingLen = await target.EvaluateAsync<int>(
+            """
+            el => {
+                if (typeof el.value === 'string') {
+                    try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+                    return Array.from(el.value).length;
+                }
+                return Array.from(el.textContent || '').length;
+            }
+            """, new LocatorEvaluateOptions { Timeout = 2000 }).WaitAsync(ct);
+
+        // 移动端虚拟键盘逐个 Backspace 删除（code 为空字符串，贴合真机 Android IME）
+        for (int i = 0; i < existingLen; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active binding changed during backspace.");
+            await DispatchMobileKeyAsync(b.Session, "rawKeyDown", "Backspace", "", 8, ct);
+            await DispatchMobileKeyAsync(b.Session, "keyUp", "Backspace", "", 8, ct);
+            await Task.Delay(Random.Shared.Next(18, 42), ct);
+        }
+
+        // 移动端软键盘 IME 输入（key=Unidentified, code="", keyCode=229 + Input.insertText）
+        foreach (var rune in text.EnumerateRunes())
         {
             ct.ThrowIfCancellationRequested();
             if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active binding changed during keyboard input.");
-            await target.PressSequentiallyAsync(character.ToString(), new() { Delay = 0, Timeout = 1000 });
+            string ch = rune.ToString();
+            await DispatchMobileKeyAsync(b.Session, "rawKeyDown", "Unidentified", "", 229, ct);
+            await b.Session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = ch }).WaitAsync(TimeSpan.FromSeconds(2), ct);
+            await DispatchMobileKeyAsync(b.Session, "keyUp", "Unidentified", "", 229, ct);
+            await Task.Delay(Random.Shared.Next(35, 95), ct);
         }
-        var actual = await target.InputValueAsync(new() { Timeout = 2000 }).WaitAsync(ct);
+
+        var actual = await target.EvaluateAsync<string>(
+            "el => typeof el.value === 'string' ? el.value : (el.textContent || '')",
+            new LocatorEvaluateOptions { Timeout = 2000 }).WaitAsync(ct);
         if (!string.Equals(actual, text, StringComparison.Ordinal))
             throw new InvalidOperationException("Input value differs from the requested text.");
-        b.Human.Options.Log?.Invoke($"Input verified: {text.Length} characters");
+        b.Human.Options.Log?.Invoke($"Input verified (mobile IME): {text.Length} characters");
+    }
+
+    private static Task DispatchMobileKeyAsync(ICDPSession session, string type, string key, string code, int keyCode, CancellationToken ct)
+    {
+        return session.SendAsync("Input.dispatchKeyEvent", new Dictionary<string, object>
+        {
+            ["type"] = type,
+            ["key"] = key,
+            ["code"] = code,
+            ["windowsVirtualKeyCode"] = keyCode,
+            ["nativeVirtualKeyCode"] = keyCode,
+        }).WaitAsync(TimeSpan.FromSeconds(2), ct);
     }
 
     public static async Task<bool> ScrollFallbackAsync(IPage page, ILocator target, CancellationToken token)

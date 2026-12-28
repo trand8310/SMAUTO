@@ -105,9 +105,10 @@ namespace HumanTouchP3.Input
         public double CenterY => Y + Height / 2.0;
     }
 
-    public sealed class ScrollTargetState
+    public sealed class ScrollTargetState : IAsyncDisposable
     {
         internal Microsoft.Playwright.IFrame? OwnerFrame { get; set; }
+        internal Microsoft.Playwright.IElementHandle? ElementHandle { get; set; }
         public string Kind { get; set; } = "document";
         public string Key { get; set; } = "document";
         public double ScrollLeft { get; set; }
@@ -122,6 +123,16 @@ namespace HumanTouchP3.Input
         public bool IsNearBottom => ScrollTop + ClientHeight >= ScrollHeight - 6;
         public bool IsNearLeft => ScrollLeft <= 6;
         public bool IsNearRight => ScrollLeft + ClientWidth >= ScrollWidth - 6;
+
+        public async ValueTask DisposeAsync()
+        {
+            var handle = ElementHandle;
+            ElementHandle = null;
+            if (handle != null)
+            {
+                try { await handle.DisposeAsync(); } catch { }
+            }
+        }
     }
 
     public readonly struct PointD
@@ -205,8 +216,8 @@ namespace HumanTouchP3.Input
         public int? EndY { get; set; }
         public int SafeMargin { get; set; } = 24;
         public bool CheckScrollableBeforeSwipe { get; set; } = true;
-        // Optional identity prevents an explicitly selected container from falling through to another scroller.
-        internal string? ExpectedScrollTargetKey { get; set; }
+        // Optional DOM handle identity prevents an explicitly selected container from falling through to another scroller.
+        internal Microsoft.Playwright.IElementHandle? ExpectedScrollElement { get; set; }
         public bool VerifyScrollChanged { get; set; } = true;
         public double ScrollChangedMinDelta { get; set; } = 8;
         public bool EnableHesitation { get; set; } = true;

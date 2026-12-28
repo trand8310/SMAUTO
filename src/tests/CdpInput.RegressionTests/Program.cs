@@ -299,7 +299,7 @@ public class Stub : DispatchProxy
     public string? FailTouch;
     public TaskCompletionSource<JsonElement?>? PendingTouch;
     public string PendingTouchType = "touchStart";
-    public object DisplayMetrics = new { width = 400, height = 800, availWidth = 400, availHeight = 720, dpr = 1 };
+    public object DisplayMetrics = new { width = 400, height = 800, availWidth = 400, availHeight = 744, dpr = 1 };
     public Func<Task<ICDPSession>>? NewSession;
     public int SessionCreates, Detaches;
     private readonly Dictionary<string, Delegate?> _events = new();

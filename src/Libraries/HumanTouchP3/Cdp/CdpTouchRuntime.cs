@@ -19,6 +19,12 @@ public static class CdpTouchRuntime
     }
     private static readonly ConditionalWeakTable<ICDPSession, State> States = new();
 
+    /// <summary>
+    /// 当浏览器内核已通过启动参数原生开启移动端触摸模拟（如 chromium135_v2 --touch-events=enabled）时，
+    /// 设为 true 可全局跳过 Emulation.setTouchEmulationEnabled，避免新开标签页覆写 maxTouchPoints。
+    /// </summary>
+    public static bool NativeTouchModeByDefault { get; set; }
+
     public sealed class Lease : IDisposable
     {
         private SemaphoreSlim? _gate;
@@ -48,6 +54,11 @@ public static class CdpTouchRuntime
         if (page.IsClosed) throw new InvalidOperationException("The page is closed.");
         state.Page = page;
         if (state.Initialized) return;
+        if (NativeTouchModeByDefault)
+        {
+            state.Initialized = true;
+            return;
+        }
         try
         {
             await session.SendAsync("Input.setIgnoreInputEvents", new Dictionary<string, object> { ["ignore"] = false }).WaitAsync(TimeSpan.FromSeconds(5), token);
@@ -65,6 +76,19 @@ public static class CdpTouchRuntime
         state.Initialized = true;
     }
 
+    /// <summary>
+    /// 当 chromium135_v2 已通过启动参数原生开启移动端触摸模拟时，直接标记会话就绪，
+    /// 避免重复发送 Emulation.setTouchEmulationEnabled 覆写命令。
+    /// </summary>
+    public static void MarkNativeTouchInitialized(IPage page, ICDPSession session)
+    {
+        if (page == null || session == null || page.IsClosed)
+            return;
+        var state = States.GetValue(session, _ => new State());
+        state.Page = page;
+        state.Initialized = true;
+    }
+
     public static void Invalidate(ICDPSession session) => States.GetValue(session, _ => new State()).Closed = true;
     public static bool IsInvalid(ICDPSession session) => States.GetValue(session, _ => new State()).Closed;
 
@@ -77,16 +101,20 @@ public static class CdpTouchRuntime
         return new Lease(state.Gate);
     }
 
-    public static async Task ReleaseTouchAsync(ICDPSession session, bool canceled = false)
+    public static async Task ReleaseTouchAsync(ICDPSession session, bool canceled = false, double? timestamp = null)
     {
         // Cleanup ignores caller cancellation, but must not hang worker shutdown.
         try
         {
-            await session.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
+            var payload = new Dictionary<string, object>
             {
                 ["type"] = canceled ? "touchCancel" : "touchEnd",
-                ["touchPoints"] = Array.Empty<object>(), ["modifiers"] = 0
-            }).WaitAsync(TimeSpan.FromSeconds(3));
+                ["touchPoints"] = Array.Empty<object>(),
+                ["modifiers"] = 0
+            };
+            if (timestamp.HasValue)
+                payload["timestamp"] = timestamp.Value;
+            await session.SendAsync("Input.dispatchTouchEvent", payload).WaitAsync(TimeSpan.FromSeconds(3));
         }
         catch { Invalidate(session); throw; }
     }

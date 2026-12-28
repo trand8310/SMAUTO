@@ -43,10 +43,10 @@ internal static class DeviceLargeMessageChecks
             }
             finally { sending.Release(); }
         }
-        object Attached(string session, string? target = null, bool large = false) => new
+        object Attached(string session, string? target = null, bool large = false, bool waiting = false) => new
         {
             method = "Target.attachedToTarget",
-            @params = new { sessionId = session, targetInfo = new { targetId = target ?? session, type = "page", url = large ? payload : "about:blank" } }
+            @params = new { sessionId = session, targetInfo = new { targetId = target ?? session, type = "page", url = large ? payload : "about:blank" }, waitingForDebugger = waiting }
         };
         var server = Task.Run(async () =>
         {
@@ -74,7 +74,8 @@ internal static class DeviceLargeMessageChecks
                     commands.Enqueue(method);
                     if (requiredStartupResponse && method == "Target.setAutoAttach" && command.GetProperty("params").GetProperty("autoAttach").GetBoolean())
                         await Send(new { id, result = new { payload } }, true);
-                    else if (session == "large-response-page" && method == "Emulation.setTouchEmulationEnabled")
+                    else if (session == "large-response-page" &&
+                        (method == "Emulation.setTouchEmulationEnabled" || method == "Runtime.runIfWaitingForDebugger"))
                         await Send(new { id, result = new { payload }, sessionId = session }, true);
                     else await Send(new { id, result = new { } });
                     if (method == "Target.detachFromTarget" && command.GetProperty("params").GetProperty("sessionId").GetString() == "large-response-page")
@@ -116,12 +117,13 @@ internal static class DeviceLargeMessageChecks
             await Send(Attached("oversize-page", large: true), true); await Ready("oversize-page");
             check(fatal == 0 && logs.Any(line => line.Contains("Target.attachedToTarget") && line.Contains("routed without payload")),
                 "超大Target附加事件保留必要元信息，新页面触屏可就绪");
-            await Send(Attached("large-response-page"));
+            await Send(Attached("large-response-page", waiting: true));
             bool responseFailed = false;
             try { await Ready("large-response-page"); }
             catch (BrowserFailureException ex) { responseFailed = ex.Kind == BrowserStopKind.DeviceProtocolFailed; }
             await detached.Task.WaitAsync(token); await Ready("healthy-page");
-            check(responseFailed && fatal == 0 && logs.Any(line => line.Contains("oversized response rejected") && line.Contains("Emulation.setTouchEmulationEnabled")),
+            check(responseFailed && fatal == 0 && logs.Any(line => line.Contains("oversized response rejected") &&
+                (line.Contains("Emulation.setTouchEmulationEnabled") || line.Contains("Runtime.runIfWaitingForDebugger"))),
                 "超大关键目标响应仅让所属初始化失败，记录对应命令且健康页面继续可用");
             await Send(new { id = 999999, result = new { payload } }, true);
             await Send(Attached("replacement", "after-event")); await Ready("after-event");

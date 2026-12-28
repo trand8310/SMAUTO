@@ -165,7 +165,8 @@ foreach (var posture in Enum.GetValues<HandPosture>())
 var testProfile = Path.Combine(Path.GetTempPath(), "PWTest-Regression", Guid.NewGuid().ToString("N"));
 var customArgs = LaunchConfiguration.Parse(LaunchConfiguration.DefaultArguments, testProfile);
 var pathArgs = LaunchConfiguration.Parse("--log-file=\"%PROFILE%\\125.log\"", testProfile);
-if (!customArgs.Contains("--webgl-vendor=Google Inc. (Qualcomm)") || !customArgs.Contains("--window-size=428,915") ||
+if (!customArgs.Contains("--webgl-vendor=Google Inc. (Qualcomm)") || !customArgs.Contains("--screen-size=412,915") ||
+    !customArgs.Contains("--status-bar-height=36") ||
     !pathArgs.Contains("--log-file=" + Path.Combine(testProfile, "125.log")))
     throw new Exception("启动参数引号或用户目录解析错误");
 var batchArgs = LaunchConfiguration.Parse("--one=1 ^\r\n--two=\"a b\"", testProfile);

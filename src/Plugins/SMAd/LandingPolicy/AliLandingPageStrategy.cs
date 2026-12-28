@@ -85,15 +85,33 @@ namespace SMAd.LandingPolicy
                 budget.CancelAfter(5000);
                 var page = ctx.Page!;
                 var initialUrl = page.Url;
-                Microsoft.Playwright.ILocator offers;
-                if (selector != null)
-                    offers = page.Locator(selector);
-                else
+                if (selector == null)
                 {
-                    // Preserve the recommendation-page candidate rules; never seek an offscreen link.
-                    var count = await CenterClickableFinder.MarkCandidatesAsync(page).WaitAsync(ct);
-                    offers = count > 0 ? CenterClickableFinder.GetMarkedLocator(page) : page.Locator("a[href]");
+                    // 只读扫描视口中心候选句柄（不修改 DOM 属性）
+                    var handles = await CenterClickableFinder.FindCandidatesAsync(page, cancellationToken: ct);
+                    try
+                    {
+                        if (handles.Count > 0)
+                        {
+                            var pick = handles[Random.Shared.Next(handles.Count)];
+                            ct.ThrowIfCancellationRequested();
+                            if (page.IsClosed || !ReferenceEquals(ctx.Page, page) || page.Url != initialUrl) return null;
+                            _owner.LogWriteLine($"1688: 中心区域只读可点候选={handles.Count}，随机选择直接触屏点击");
+                            budget.CancelAfter(Timeout.Infinite);
+                            var centerClick = await _owner.ClickAndDetectNavigationAsync(ctx, pick, token);
+                            _owner.LogWriteLine($"1688: 中心候选点击结果={centerClick.Outcome}, 原因={centerClick.Reason}");
+                            return centerClick;
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var h in handles)
+                        {
+                            try { await h.DisposeAsync(); } catch { }
+                        }
+                    }
                 }
+                var offers = page.Locator(selector ?? "a[href]");
                 var candidates = await ViewportLandingInteraction.GetVisibleCandidateIndicesAsync(offers, ct);
                 if (candidates.Length == 0)
                 {

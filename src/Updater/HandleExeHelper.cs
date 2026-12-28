@@ -61,9 +61,11 @@ namespace Updater
             };
 
             using var process = Process.Start(psi)!;
-            string stdout = process.StandardOutput.ReadToEnd();
-            string stderr = process.StandardError.ReadToEnd();
-            process.WaitForExit();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            process.WaitForExit(15000);
+            string stdout = stdoutTask.GetAwaiter().GetResult();
+            string stderr = stderrTask.GetAwaiter().GetResult();
 
             string output = (stdout ?? "") + Environment.NewLine + (stderr ?? "");
 
@@ -186,9 +188,11 @@ namespace Updater
             };
 
             using var process = Process.Start(psi)!;
-            string stdout = process.StandardOutput.ReadToEnd();
-            string stderr = process.StandardError.ReadToEnd();
-            process.WaitForExit();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            process.WaitForExit(15000);
+            string stdout = stdoutTask.GetAwaiter().GetResult();
+            string stderr = stderrTask.GetAwaiter().GetResult();
 
             string text = (stdout ?? "") + Environment.NewLine + (stderr ?? "");
             Debug.WriteLine($"CloseHandleByHandleExe pid={pid}, handle={handleId}, exit={process.ExitCode}, output={text}");

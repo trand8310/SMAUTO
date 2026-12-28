@@ -19,15 +19,13 @@ public static class DeviceValidation
         { reason = "屏幕物理尺寸缺失或无效"; return false; }
         var profile = AndroidViewportMatcher.Match(sw, sh, dev.Value<string>("make") ?? "", dev.Value<string>("model") ?? "");
         double width = profile.CssWidth, height = profile.CssHeight;
-        var scaleToken = dev["dpr"]?.Type == JTokenType.Null ? dev["ratio"] : dev["dpr"] ?? dev["ratio"];
-        if (dev["ratio"] is { Type: not JTokenType.Null } ratio &&
-            (!double.TryParse(ratio.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ratioValue) || !double.IsFinite(ratioValue) || ratioValue < 0))
-        { reason = "屏幕缩放比例无效"; return false; }
-        if (dev["dpr"] is { Type: not JTokenType.Null } dpr &&
-            (!double.TryParse(dpr.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var explicitScale) || !double.IsFinite(explicitScale) || explicitScale <= 0))
-        { reason = "DPR 无效"; return false; }
-        if (scaleToken != null && scaleToken.Type != JTokenType.Null && double.TryParse(scaleToken.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var scale) && scale > 0 && double.IsFinite(scale))
-        { width = sw / scale; height = sh / scale; }
+        if (dev["dpr"] is { Type: not JTokenType.Null } dpr)
+        {
+            if (!double.TryParse(dpr.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var explicitScale) || !double.IsFinite(explicitScale) || explicitScale <= 0)
+            { reason = "DPR 无效"; return false; }
+            width = sw / explicitScale;
+            height = sh / explicitScale;
+        }
         if (dev["cssWidth"] != null && dev["cssWidth"]!.Type != JTokenType.Null)
         { if (!PositiveInt(dev["cssWidth"], out var cssWidth)) { reason = "CSS 宽度无效"; return false; } width = cssWidth; }
         if (dev["cssHeight"] != null && dev["cssHeight"]!.Type != JTokenType.Null)

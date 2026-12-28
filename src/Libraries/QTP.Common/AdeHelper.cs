@@ -75,19 +75,24 @@ namespace QTP
         {
             try
             {
-                var devApiUrl = _appSettings.DevApiUrl;
-                var client = _httpClientFactory.CreateClient();
-                client.DefaultRequestHeaders.Clear();
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8");
-                var type = os == OSType.IOS ? "ios" : os == OSType.PC ? "win" : "android";
-
-                var url = $"{devApiUrl}?type={type}&count={count}&t={System.DateTime.Now.Ticks}";
-                HttpResponseMessage response = await client.GetAsync(url, token);
-                response.EnsureSuccessStatusCode();
-                if (response.IsSuccessStatusCode)
+                var devApiUrl = (_appSettings.DevApiUrl ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(devApiUrl))
                 {
-                    return await response.Content.ReadAsStringAsync(token);
+                    _logger.LogWarning("GetDevByOSInternal skipped: DevApiUrl is empty.");
+                    return null;
                 }
+                var client = _httpClientFactory.CreateClient();
+                client.Timeout = TimeSpan.FromSeconds(10);
+                client.DefaultRequestHeaders.Accept.Clear();
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                var type = os == OSType.IOS ? "ios" : os == OSType.PC ? "win" : "android";
+                int batchCount = Math.Clamp(count, 1, 500);
+                string sep = devApiUrl.Contains('?') ? "&" : "?";
+
+                var url = $"{devApiUrl}{sep}type={type}&count={batchCount}&t={System.DateTime.Now.Ticks}";
+                using HttpResponseMessage response = await client.GetAsync(url, token);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadAsStringAsync(token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex)
@@ -96,7 +101,7 @@ namespace QTP
             }
             return null;
         }
-        public async Task<JToken?> GetDevByOS(OSType os, int count = 5, CancellationToken token = default)
+        public async Task<JToken?> GetDevByOS(OSType os, int count = 50, CancellationToken token = default)
         {
             (ConcurrentQueue<JToken> devs, SemaphoreSlim sem) =
                 os == OSType.IOS ?
@@ -121,6 +126,11 @@ namespace QTP
                     return null;
                 }
                 var json = JObject.Parse(text);
+                if (json["success"]?.Value<bool>() == false)
+                {
+                    _logger.LogWarning("GetDevByOS API returned error: {Error}", json["error"]?.Value<string>());
+                    return null;
+                }
                 var data = json["data"] as JArray;
                 if (data == null || data.Count == 0)
                 {
@@ -475,7 +485,7 @@ namespace QTP
                 var host = await CommonHelper.GetHostAsync();
                 var baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
                 StringBuilder builder = new StringBuilder(baseUrl);
-                builder.Append($"/api/ip-status.php?action=consumed&id={taskId}&_t={DateTime.Now.Ticks}");
+                builder.Append($"/api{_apiVersion}/ip-status.php?action=consumed&id={taskId}&_t={DateTime.Now.Ticks}");
                 var metrics = new
                 {
                     ips = ips.ToArray(),
@@ -529,7 +539,7 @@ namespace QTP
                     bidRequest["count"] = count;
                     bidRequest["minFrequency"] = _appSettings.MinFrequency;
                     
-                    bidRequest["exclude"] = JArray.FromObject(_appSettings.ExcludeWords.Split(System.Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+                    bidRequest["exclude"] = JArray.FromObject((_appSettings.ExcludeWords ?? string.Empty).Split(System.Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
                     if (!string.IsNullOrWhiteSpace(_appSettings.DynamicWordName) && !_appSettings.DynamicWordName.Equals("不使用采集库"))
                     {
                         builder.Append($"/api{_apiVersion}/get_spider_word.php?t={System.DateTime.Now.Ticks}");
@@ -545,28 +555,19 @@ namespace QTP
                         bidRequest["distinct"] = _appSettings.DistinctByHour ? 1 : 0;
                     }
                     var postData = JsonConvert.SerializeObject(bidRequest);
-                    HttpContent content = new StringContent(postData);
-                    content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+                    using HttpContent content = new StringContent(postData, Encoding.UTF8, "application/json");
                     var url = builder.ToString();
-                    var response = await client.PostAsync(url, content);
+                    using var response = await client.PostAsync(url, content);
                     response.EnsureSuccessStatusCode();
-                    if (response.IsSuccessStatusCode)
-                    {
-                        return await response.Content.ReadAsStringAsync();
-                    }
-
-
+                    return await response.Content.ReadAsStringAsync();
                 }
                 else
                 {
-                    builder.Append($"/api{_apiVersion}/get_word.php?name={name}&count={count}&t={System.DateTime.Now.Ticks}");
+                    builder.Append($"/api{_apiVersion}/get_word.php?name={Uri.EscapeDataString(name ?? string.Empty)}&count={count}&t={System.DateTime.Now.Ticks}");
                     var url = builder.ToString();
-                    HttpResponseMessage response = await client.GetAsync(url);
+                    using HttpResponseMessage response = await client.GetAsync(url);
                     response.EnsureSuccessStatusCode();
-                    if (response.IsSuccessStatusCode)
-                    {
-                        return await response.Content.ReadAsStringAsync();
-                    }
+                    return await response.Content.ReadAsStringAsync();
                 }
             }
             catch (Exception ex)
@@ -655,7 +656,7 @@ namespace QTP
                 }
                 if (_localAllWordCount > 0)
                 {
-                    var index = Interlocked.Increment(ref _localWordIndex) % _localAllWordCount;
+                    var index = (Interlocked.Increment(ref _localWordIndex) & 0x7FFFFFFF) % _localAllWordCount;
                     return _localWords![index];
                 }
 
@@ -859,32 +860,20 @@ namespace QTP
         /// <returns></returns>
         public async Task UpdateAdWordsAsync(List<AdWord> words, CancellationToken token = default)
         {
-            try
+            var host = await CommonHelper.GetHostAsync();
+            string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
+            var httpClient = _httpClientFactory.CreateClient();
+            var bidRequest = new JObject
             {
-                var host = await CommonHelper.GetHostAsync();
-                string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
-                var client = _httpClientFactory.CreateClient();
-                client.DefaultRequestHeaders.Clear();
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8");
-                StringBuilder builder = new StringBuilder(baseUrl);
-                var bidRequest = new JObject();
-                bidRequest["words"] = JArray.FromObject(words);
-                bidRequest["cleaning_words"] = _appSettings.CleaningWords;
-                bidRequest["host"] = host;
-                bidRequest["wordname"] = _appSettings.WordName;
-                builder.Append($"/api{_apiVersion}/cloud_word.php?action=addsmkw&t={System.DateTime.Now.Ticks}");
-                var postData = JsonConvert.SerializeObject(bidRequest);
-                HttpContent content = new StringContent(postData);
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-                var url = builder.ToString();
-                var response = await client.PostAsync(url, content);
-                response.EnsureSuccessStatusCode();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"UpdateAdWordsAsync error: {ex.Message}");
-            }
-
+                ["words"] = JArray.FromObject(words),
+                ["cleaning_words"] = _appSettings.CleaningWords,
+                ["host"] = host,
+                ["wordname"] = _appSettings.WordName
+            };
+            var url = $"{baseUrl}/api{_apiVersion}/cloud_word.php?action=addsmkw&t={DateTime.Now.Ticks}";
+            using HttpContent content = new StringContent(JsonConvert.SerializeObject(bidRequest), Encoding.UTF8, "application/json");
+            using var response = await httpClient.PostAsync(url, content, token);
+            response.EnsureSuccessStatusCode();
         }
 
         /// <summary>
@@ -908,75 +897,42 @@ namespace QTP
                     wordName = $"default_{_appSettings.WordType}_{_appSettings.FetchRecently}天{(_appSettings.DistinctByHour ? "去重" : "")}";
             }
 
-            try
+            var host = await CommonHelper.GetHostAsync();
+            string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
+            var httpClient = _httpClientFactory.CreateClient();
+            var bidRequest = new JObject
             {
-                var host = await CommonHelper.GetHostAsync();
-                string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
-                var client = _httpClientFactory.CreateClient();
-                client.DefaultRequestHeaders.Clear();
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8");
+                ["items"] = JArray.FromObject(items),
+                ["host"] = host,
+                ["wordname"] = wordName,
+            };
 
-                var bidRequest = new JObject
-                {
-                    ["items"] = JArray.FromObject(items),
-                    ["host"] = host,
-                    ["wordname"] = wordName,
-                };
-
-                StringBuilder builder = new StringBuilder(baseUrl);
-                builder.Append($"/api{_apiVersion}/cloud_word.php?action=update_adword_stats&t={System.DateTime.Now.Ticks}");
-
-                var postData = JsonConvert.SerializeObject(bidRequest);
-                using HttpContent content = new StringContent(postData);
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-
-                var response = await client.PostAsync(builder.ToString(), content, token);
-                response.EnsureSuccessStatusCode();
-            }
-            catch (OperationCanceledException)
-            {
-                // 请求被取消，安全退出
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"UpdateAdWordStatsAsync error: {ex.Message}");
-            }
+            var url = $"{baseUrl}/api{_apiVersion}/cloud_word.php?action=update_adword_stats&t={DateTime.Now.Ticks}";
+            using HttpContent content = new StringContent(JsonConvert.SerializeObject(bidRequest), Encoding.UTF8, "application/json");
+            using var response = await httpClient.PostAsync(url, content, token);
+            response.EnsureSuccessStatusCode();
         }
 
 
         /// <summary>
         /// 上传每个词的域名信息
         /// </summary>
-        /// <param name="words"></param>
-        /// <returns></returns>
         public async Task AddKeywordDomainsAsync(List<AdKeywordDomain> items, CancellationToken token = default)
         {
             if (items == null || items.Count == 0)
                 return;
-            try
+            var host = await CommonHelper.GetHostAsync();
+            string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
+            var httpClient = _httpClientFactory.CreateClient();
+            var bidRequest = new JObject
             {
-                var host = await CommonHelper.GetHostAsync();
-                string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
-                var client = _httpClientFactory.CreateClient();
-                client.DefaultRequestHeaders.Clear();
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8");
-                StringBuilder builder = new StringBuilder(baseUrl);
-                var bidRequest = new JObject();
-                bidRequest["items"] = JArray.FromObject(items);
-                bidRequest["host"] = host;
-                builder.Append($"/api{_apiVersion}/cloud_word.php?action=add_keyword_domains&t={System.DateTime.Now.Ticks}");
-                var postData = JsonConvert.SerializeObject(bidRequest);
-                HttpContent content = new StringContent(postData);
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-                var url = builder.ToString();
-                var response = await client.PostAsync(url, content);
-                response.EnsureSuccessStatusCode();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"AddKeywordDomainsAsync error: {ex.Message}");
-            }
-
+                ["items"] = JArray.FromObject(items),
+                ["host"] = host
+            };
+            var url = $"{baseUrl}/api{_apiVersion}/cloud_word.php?action=add_keyword_domains&t={DateTime.Now.Ticks}";
+            using HttpContent content = new StringContent(JsonConvert.SerializeObject(bidRequest), Encoding.UTF8, "application/json");
+            using var response = await httpClient.PostAsync(url, content, token);
+            response.EnsureSuccessStatusCode();
         }
 
 
@@ -988,21 +944,20 @@ namespace QTP
         #region 电话号码
         private readonly SemaphoreSlim _phone_signal = new(1, 1);
         private static ConcurrentQueue<string> _phone_list = new ConcurrentQueue<string>();
-        private async Task<string?> GetPhoneNumberInternal(int count)
+        private async Task<string?> GetPhoneNumberInternal(int count, CancellationToken token = default)
         {
             try
             {
                 string baseUrl = new Uri(_appSettings.TaskApiUrl).GetLeftPart(UriPartial.Authority);
-                var client = _httpClientFactory.CreateClient();
-                client.DefaultRequestHeaders.Clear();
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8");
-                var url = $"{baseUrl}/api{_apiVersion}/get_phone.php?count={count}&t={System.DateTime.Now.Ticks}";
-                HttpResponseMessage response = await client.GetAsync(url);
+                var httpClient = _httpClientFactory.CreateClient();
+                var url = $"{baseUrl}/api{_apiVersion}/get_phone.php?count={count}&t={DateTime.Now.Ticks}";
+                using HttpResponseMessage response = await httpClient.GetAsync(url, token);
                 response.EnsureSuccessStatusCode();
-                if (response.IsSuccessStatusCode)
-                {
-                    return await response.Content.ReadAsStringAsync();
-                }
+                return await response.Content.ReadAsStringAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -1016,14 +971,14 @@ namespace QTP
             {
                 return cached;
             }
-            await _phone_signal.WaitAsync();
+            await _phone_signal.WaitAsync(token);
             try
             {
                 if (_phone_list.TryDequeue(out cached))
                 {
                     return cached;
                 }
-                var text = await GetPhoneNumberInternal(20);
+                var text = await GetPhoneNumberInternal(20, token);
                 if (string.IsNullOrWhiteSpace(text))
                 {
                     return null;

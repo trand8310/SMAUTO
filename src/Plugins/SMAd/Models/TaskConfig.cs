@@ -40,7 +40,7 @@ namespace SMAd.Models
         public bool PvsTriggerOne { get; set; }
         public int CurrentUV { get; set; }
 
-        public string KernelVersion { get; set; } = "132";
+        public string KernelVersion { get; set; } = "135.0.7049.111";
         public int MaxTouchPoints { get; set; }
         public int ProcessIndex { get; set; }
 

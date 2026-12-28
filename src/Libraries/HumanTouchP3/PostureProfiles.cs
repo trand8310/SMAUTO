@@ -11,17 +11,17 @@ public static class PostureProfiles
             Handedness = HumanHandedness.Right, VerticalCenterXRatio = .62, StartPositionStdRatio = .10,
             VerticalUpStartXRatio = .58, VerticalDownStartXRatio = .66, VerticalUpStartYRatio = .89, VerticalDownStartYRatio = .61,
             VerticalUpCrossRatio = .11, VerticalDownCrossRatio = -.12, FlingDistanceScale = .50,
-            CurveBias = 1.1, PreferredTouchRadiusPx = 4.2 },
+            CurveBias = 1.1, PreferredTouchRadiusPx = 15.5 },
         HandPosture.LeftHandOneHanded => new HumanUserProfile {
             Handedness = HumanHandedness.Left, VerticalCenterXRatio = .25, StartPositionStdRatio = .075,
             VerticalUpStartXRatio = .18, VerticalDownStartXRatio = .31, VerticalUpStartYRatio = .77, VerticalDownStartYRatio = .55,
             VerticalUpCrossRatio = -.065, VerticalDownCrossRatio = .07, FlingDistanceScale = .50,
-            CurveBias = 1.1, PreferredTouchRadiusPx = 4.2 },
+            CurveBias = 1.1, PreferredTouchRadiusPx = 15.5 },
         HandPosture.LeftHandHoldRightIndex => new HumanUserProfile {
             Handedness = HumanHandedness.Right, VerticalCenterXRatio = .50, StartPositionStdRatio = .10,
             VerticalUpStartXRatio = .52, VerticalDownStartXRatio = .48, VerticalUpStartYRatio = .78, VerticalDownStartYRatio = .45,
             VerticalUpCrossRatio = .03, VerticalDownCrossRatio = 0, FlingDistanceScale = .80,
-            CurveBias = .65, PreferredTouchRadiusPx = 3.2 },
+            CurveBias = .65, PreferredTouchRadiusPx = 12.8 },
         _ => throw new ArgumentOutOfRangeException(nameof(posture))
     };
     /// <summary>Combine posture calibration with the caller's stable per-device behavior profile.</summary>
@@ -46,7 +46,7 @@ public static class PostureProfiles
             FatigueSensitivity = original.FatigueSensitivity, RecoveryBias = original.RecoveryBias,
             ReactionBias = original.ReactionBias, ReadingBias = original.ReadingBias, ScanBias = original.ScanBias,
             PreferredTouchRadiusPx = calibration.PreferredTouchRadiusPx,
-            PreferredRotationDeg = posture == HandPosture.LeftHandOneHanded ? 135 : 42
+            PreferredRotationDeg = 0
         };
     }
 

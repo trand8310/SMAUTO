@@ -21,6 +21,24 @@ namespace QTP.Plugins
 
         private const string AliAppDownloadModalCloseSelector = ".androidOpenModal .closeBtn, .iosOpenModal .closeIcon";
 
+        static SMAdTask()
+        {
+            // 注册实测校准的小米 23117RK66C（Android 16）触控特征：显式 radiusX/Y=0, rotationAngle=0, force=1.0
+            TouchDeviceProfiles.RegisterModelProfile(new TouchDeviceProfile
+            {
+                ProfileId = "calibrated-xiaomi-23117rk66c",
+                Brand = "Xiaomi",
+                Model = "23117RK66C",
+                Source = TouchDeviceProfileSource.Calibrated,
+                ContactStyle = TouchContactStyle.AndroidZeroAreaFixedForce,
+                MaxTouchPoints = 5,
+                SupportsForce = true,
+                SupportsTouchArea = false,
+                SupportsRotationAngle = false,
+                ForceScale = 1.0,
+            }, overwrite: true);
+        }
+
 
 
 
@@ -345,18 +363,10 @@ namespace QTP.Plugins
         private static List<string> InitFPArgs(JToken taskArgs, int maxTouchPoints)
         {
             var result = new List<string>();
-            uint fingerprint = 0;
-            var dev_hash = Math.Abs($"{taskArgs.SelectToken("dev")}".GetHashCode());
-            var ipinfo_hash = Math.Abs($"{taskArgs.SelectToken("ipinfo")}".GetHashCode());
-
-            if (uint.TryParse(taskArgs.SelectToken("dev.fingerprint")?.ToString(), out var parsedFingerprint))
-            {
-                fingerprint = parsedFingerprint;
-            }
-            else
-            {
-                fingerprint = CommonHelper.RandomNumber();
-            }
+            // 结合设备信息（含原始 dev.fingerprint）+ 网络信息（出口 IP / 代理 / 时区 / 运营商 / 城市）
+            // 生成稳定种子：同一设备 + 同一网络永远一致，同一设备切换不同 IP 时自动分化，避免跨 IP 指纹撞车
+            int deviceSeed = StableSeed.CreateWithNetwork(taskArgs as JObject ?? new JObject());
+            uint fingerprint = StableSeed.DeriveFingerprint(deviceSeed);
 
             #region 指纹参数设置
 
@@ -396,13 +406,26 @@ namespace QTP.Plugins
              */
             #endregion
 
-            var renderer = taskArgs.SelectToken("dev.renderer")?.Value<string>() ?? taskArgs.SelectToken("dev.gpu")?.Value<string>();
-            var vendor = taskArgs.SelectToken("dev.vendor")?.Value<string>() ?? "";
-            var useragent = taskArgs.SelectToken("dev.ua")?.Value<string>() ?? "";
+            var rawRenderer = (taskArgs.SelectToken("dev.webgl_renderer")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.renderer")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.gpu")?.Value<string>()
+                ?? string.Empty).Trim();
+            var rawVendor = (taskArgs.SelectToken("dev.webgl_vendor")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.vendor")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.vender")?.Value<string>()
+                ?? string.Empty).Trim();
 
-            var os = taskArgs.SelectToken("os").Value<int>();
+            var os = taskArgs.SelectToken("os")!.Value<int>();
+            bool isMobile = os == 1 || os == 2;
+            bool isIos = os == 2;
 
-            if (os == 2)
+            var useragent = DeviceFingerprintNormalizer.NormalizeAndroidUserAgent(
+                taskArgs.SelectToken("dev.ua")?.Value<string>(), isMobile && !isIos);
+
+            result.Add("--devtools-passive");
+            result.Add("--deny-permission-prompts");
+
+            if (isIos)
             {
                 result.Add("--platform=\"iOS\"");
                 result.Add("--screen-color-depth=24");
@@ -416,113 +439,119 @@ namespace QTP.Plugins
                 result.Add("--platform=\"Android\"");
                 result.Add("--screen-color-depth=24");
             }
-            var make = taskArgs.SelectToken("dev.make")?.Value<string>()?.ToLowerInvariant() ?? "";
-            result.Add($"--make=\"{make}\"");
-
-            var full_version = taskArgs.SelectToken("dev.full_version")?.Value<string>() ?? taskArgs.SelectToken("kernelVersion")?.Value<string>() ?? "";
-            var full_version_values = full_version.Split(new string[] { "." }, StringSplitOptions.RemoveEmptyEntries);
-            result.Add($"--full-version={full_version}");
-            if (full_version.EndsWith(".0.0.0"))
+            var make = DeviceFingerprintNormalizer.NormalizeFontMake(taskArgs.SelectToken("dev.make")?.Value<string>());
+            if (!isIos && !string.IsNullOrWhiteSpace(make))
             {
-                result.Add($"--disable-full-version");
+                result.Add($"--make=\"{make}\"");
             }
 
-            var platform_version = taskArgs.SelectToken("dev.osv")?.Value<string>() ?? "";
-            if (Regex.IsMatch(platform_version, @"^\d+(\.\d+)*$"))
+            var rawOsv = (taskArgs.SelectToken("dev.osv")?.Value<string>() ?? "").Trim();
+            if (isIos)
             {
-                result.Add($"--platform-version=\"{platform_version}\"");
+                var iosVer = Regex.IsMatch(rawOsv, @"^\d+(\.\d+)*$") ? rawOsv : "17.5";
+                result.Add($"--platform-version=\"{iosVer}\"");
             }
-            else
+            else if (isMobile)
             {
-                result.Add($"--platform-version=\"\"");
+                var androidVer = DeviceFingerprintNormalizer.ResolveAndroidPlatformVersion(rawOsv, useragent);
+                result.Add($"--platform-version=\"{androidVer}\"");
             }
-            var brand = taskArgs.SelectToken("dev.brand")?.Value<string>() ?? "";
+            else if (Regex.IsMatch(rawOsv, @"^\d+(\.\d+)*$"))
+            {
+                result.Add($"--platform-version=\"{rawOsv}\"");
+            }
+
+            // --product-model 独立于 brand 传参，确保 UA-CH model 与 WebGL 真机变体匹配不受 brand 影响
+            var productModel = taskArgs.SelectToken("dev.model")?.Value<string>()?.Trim() ?? "";
+            if (isMobile && !string.IsNullOrWhiteSpace(productModel))
+            {
+                result.Add(FormatQuotedSwitch("--product-model", productModel));
+            }
+
+            var rawBrand = taskArgs.SelectToken("dev.brand")?.Value<string>()?.Trim() ?? "";
+            var rawBrandVersion = (taskArgs.SelectToken("dev.brand_version")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.brand_full_version")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.brandVersion")?.Value<string>()
+                ?? "").Trim();
+            var (brand, brandVersion) = DeviceFingerprintNormalizer.ResolveUaChBrand(
+                rawBrand, rawBrandVersion, useragent, isMobile, isIos);
             if (!string.IsNullOrWhiteSpace(brand))
             {
-                result.Add($"--brand=\"{brand}\"");
-
-                if (make == "xiaomi" || make == "oppo" || make == "vivo" || make == "honor" || make == "samsung")
+                result.Add(FormatQuotedSwitch("--brand", brand));
+                if (!string.IsNullOrWhiteSpace(brandVersion))
                 {
-
-                }
-                else
-                {
-                    result.Add($"--disable-full-version-list");
-                    result.Add($"--disable-brand-version-list");
-                    result.Add($"--disable-chrome-runtime");
-                }
-
-                if (os == 1 || os == 2)
-                {
-                    if (!string.IsNullOrWhiteSpace(taskArgs.SelectToken("dev.model")?.Value<string>()))
-                    {
-                        if (os == 1)
-                        {
-                            result.Add($"--product-model=\"{taskArgs.SelectToken("dev.model")?.Value<string>()}\"");
-                        }
-                    }
+                    result.Add(FormatQuotedSwitch("--brand-version", brandVersion));
                 }
             }
-            else
+
+            // 时区与语言
+            var timeZone = (taskArgs.SelectToken("ipInfo.timezone")?.Value<string>()
+                ?? taskArgs.SelectToken("ipInfo.time_zone")?.Value<string>()
+                ?? taskArgs.SelectToken("ipInfo.tz")?.Value<string>()
+                ?? taskArgs.SelectToken("dev.timezone")?.Value<string>()
+                ?? "Asia/Shanghai").Trim();
+            if (!string.IsNullOrWhiteSpace(timeZone))
             {
-                result.Add($"--disable-full-version-list");
-                result.Add($"--disable-brand-version-list");
-                result.Add($"--disable-chrome-runtime");
+                result.Add($"--time-zone={timeZone}");
             }
-
-
-
-
-
+            var lang = (taskArgs.SelectToken("dev.lang")?.Value<string>() ?? "zh-CN").Trim();
+            if (string.IsNullOrWhiteSpace(lang)) lang = "zh-CN";
+            var acceptLang = lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
+                ? "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
+                : $"{lang},en-US;q=0.8,en;q=0.7";
+            result.Add($"--lang={lang}");
+            result.Add(FormatQuotedSwitch("--accept-language", acceptLang));
 
             result.Add($"--fingerprint={fingerprint}");
 
-            if (os == 1 || os == 2)
+            if (isMobile)
             {
-                //--netinfo = 4g,cellular,200,1.7
-                result.Add($"--netinfo=\"4g,{new[] { "wifi", "cellular" }[CommonHelper.RandomRange(0, 2)]},{CommonHelper.RandomRange(100, 300)},{CommonHelper.RandomRange(170, 200) / 100.0,2}\"");
-            }
-
-            //result.Add($"--force-webrtc-ip-handling-policy");
-            if (ipinfo_hash % 3 == 0)
-            {
-                result.Add($"--webrtc-ip-handling-policy=disable_non_proxied_udp");
-            }
-
-            var isProxyMode = taskArgs.SelectToken("isProxyMode")?.Value<bool>() ?? false;
-            if (isProxyMode)
-            {
-                var realIp = taskArgs.SelectToken("realIp")?.Value<string>() ?? taskArgs.SelectToken("ipInfo.query")?.Value<string>();
-                if (!string.IsNullOrWhiteSpace(realIp))
+                var ipInfoToken = taskArgs.SelectToken("ipInfo") ?? taskArgs.SelectToken("ipinfo");
+                result.Add(MobileEnvironmentProfile.BuildNetInfoArgument(
+                    deviceSeed,
+                    ipInfoToken,
+                    timeZone));
+                var carrierArg = MobileEnvironmentProfile.BuildCarrierArgument(deviceSeed, ipInfoToken, timeZone);
+                if (!string.IsNullOrWhiteSpace(carrierArg))
                 {
-                    result.Add($"--webrtc-ip={realIp}");
+                    result.Add(carrierArg);
                 }
             }
 
-
+            // 始终禁止非代理 UDP，防止 WebRTC 泄露本机真实 IP
+            result.Add("--webrtc-ip-handling-policy=disable_non_proxied_udp");
+            var realIp = taskArgs.SelectToken("realIp")?.Value<string>()
+                ?? taskArgs.SelectToken("ipInfo.ip")?.Value<string>()
+                ?? taskArgs.SelectToken("ipInfo.query")?.Value<string>();
+            if (!string.IsNullOrWhiteSpace(realIp))
+            {
+                result.Add($"--webrtc-ip={realIp.Trim()}");
+            }
 
             #region webgl
-            //--webgl-vendor="Google Inc. (Qualcomm)" --webgl-renderer="ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)" ^
-            if (!string.IsNullOrWhiteSpace(brand) && (brand.Equals("Google Chrome") || useragent.Contains("Edg")))
+            // 规范化厂商与 GPU 命名（IMG->Imagination Technologies, HiSilicon/Maleoon->HUAWEI, Adreno 710->Adreno (TM) 710）；
+            // 为空时交给 chromium135_v2 自动匹配平台/厂商内置档案
+            var (vendor, renderer) = DeviceFingerprintNormalizer.NormalizeWebGl(
+                rawVendor, rawRenderer, brand, useragent, isIos);
+            if (!string.IsNullOrWhiteSpace(renderer))
             {
-                result.Add($"--webgl-vendor=\"Google Inc. ({vendor})\"");
-                result.Add($"--webgl-renderer=\"ANGLE ({vendor}, {renderer}, OpenGL ES 3.2)\"");
+                if (!string.IsNullOrWhiteSpace(vendor))
+                    result.Add(FormatQuotedSwitch("--webgl-vendor", vendor));
+                result.Add(FormatQuotedSwitch("--webgl-renderer", renderer));
             }
-            else
-            {
-                result.Add($"--webgl-vendor=\"{vendor}\"");
-                result.Add($"--webgl-renderer=\"{renderer}\"");
-            }
-
             #endregion
 
-            if (ipinfo_hash % 2 == 0)
+            // 自动化测试模式：保持自动授权定位（避免人工点击 prompt），并按设备+IP 种子随机化真实 GPS 定位精度（12~48m）
+            if (taskArgs.SelectToken("ipInfo.lat") != null &&
+                taskArgs.SelectToken("ipInfo.lon") != null &&
+                double.TryParse(taskArgs.SelectToken("ipInfo.lat")!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var geoLat) &&
+                double.TryParse(taskArgs.SelectToken("ipInfo.lon")!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var geoLon) &&
+                double.IsFinite(geoLat) && double.IsFinite(geoLon))
             {
-                result.Add($"--geolocation-permission=allow");
-            }
-            else
-            {
-                result.Add($"--geolocation-permission=block");
+                var geoRng = StableSeed.CreateRandom(deviceSeed, "geo-acc");
+                int accuracyMeters = geoRng.Next(12, 49);
+                result.Add(string.Create(CultureInfo.InvariantCulture, $"--geolocation={geoLat:F6},{geoLon:F6},{accuracyMeters}"));
+                result.Add("--allow-permissions=geolocation");
             }
 
 
@@ -532,27 +561,25 @@ namespace QTP.Plugins
 
             var ram = (taskArgs.SelectToken("dev.ram")?.ToString() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var validRam = ram.Select(x => int.TryParse(x, out var value) ? value : 0).Where(x => x > 0).ToArray();
-            int deviceMemory = validRam.Length == 0 ? 8 : validRam[CommonHelper.RandomRange(0, validRam.Length)];
-            if (deviceMemory < 4) deviceMemory = 4;
-            result.Add($"--device-memory={(deviceMemory > 8 ? 8 : deviceMemory)}");
-            var js_memory_info = new string[] { "10000000|10000000|1136000000", "29400000|31200000|1130000000", "10000000|10000000|1136000000", "29400000|31200000|1130000000", "29400000|31200000|1130000000" };
-            result.Add($"--js-memory-info=\"{js_memory_info[(dev_hash % 4)]}\"");
+            var ramRng = StableSeed.CreateRandom(deviceSeed, "ram");
+            int rawRamGb = validRam.Length == 0 ? 8 : validRam[ramRng.Next(0, validRam.Length)];
+            int deviceMemory = NormalizeDeviceMemory(rawRamGb);
+            result.Add($"--device-memory={deviceMemory}");
+
+            result.Add(BuildJsMemoryInfoArgument(deviceMemory, deviceSeed));
             if (os == 1 || os == 2)
             {
                 result.Add($"--max-touch-points={maxTouchPoints}");
             }
 
-            //--storage
-            //268435456
-            //2147483648
-            //69250036530
             var storageText = taskArgs.SelectToken("dev.storage")?.ToString();
             var storageGb = long.TryParse(storageText, out var parsedStorage) && parsedStorage > 0 && parsedStorage <= long.MaxValue / (1024L * 1024 * 1024) ? parsedStorage : 128;
             var storage = storageGb * 1024L * 1024 * 1024;
-            var usage_storage = (long)Math.Ceiling(storage * (CommonHelper.RandomRange(20, 90) * 0.01));
-
-
-            result.Add($"--storage-quota=\"0|{(storage - usage_storage)}\"");
+            var storageRng = StableSeed.CreateRandom(deviceSeed, "storage");
+            long availableQuota = (long)Math.Ceiling(storage * (storageRng.Next(35, 82) * 0.01));
+            // 模拟真机浏览器合理的站点缓存占用（12MB~480MB，远小于配额上限），不再全网固定为 0
+            long usedQuota = Math.Min(availableQuota / 20, storageRng.Next(12, 481) * 1024L * 1024L);
+            result.Add($"--storage-quota=\"{usedQuota}|{availableQuota}\"");
 
             result.Add("--enable-canvas-noise");
             result.Add("--enable-audio-noise");
@@ -561,88 +588,50 @@ namespace QTP.Plugins
 
             if (os == 1 || os == 2)
             {
-                if (new bool[] { false, false, true, false, false, true, false, false, true, false }[CommonHelper.RandomRange(0, 10)])
-                {
-                    result.Add(GenerateChargingBatteryArgument());
-                }
-                else
-                {
-                    result.Add(GenerateBatteryArgument());
-                }
+                result.Add(MobileEnvironmentProfile.BuildBatteryArgument(deviceSeed, timeZone));
             }
 
             return result;
         }
 
-
-        public static string GenerateChargingBatteryArgument()
+        /// <summary>
+        /// 按 deviceMemory 与会话种子生成合理的 V8 移动端 performance.memory（严格满足 used &lt; total &lt; limit）。
+        /// </summary>
+        public static string BuildJsMemoryInfoArgument(int deviceMemoryGb, int seed)
         {
-            // 电池电量：25% ~ 95%
-            int percent = CommonHelper.RandomRange(25, 96);
-
-            // 模拟充电速度：从 0% 到 80% 需要 30~90 分钟
-            int fastChargeSeconds = CommonHelper.RandomRange(1800, 5401);
-
-            // 模拟后 20% 的充电时间：20~60 分钟
-            int slowChargeSeconds = CommonHelper.RandomRange(1200, 3601);
-
-            double remainingSeconds;
-
-            if (percent < 80)
+            var rng = StableSeed.CreateRandom(seed, "jsmem");
+            long limit = deviceMemoryGb switch
             {
-                remainingSeconds =
-                    (80 - percent) / 80.0 * fastChargeSeconds
-                    + slowChargeSeconds;
-            }
-            else
-            {
-                remainingSeconds =
-                    (100 - percent) / 20.0 * slowChargeSeconds;
-            }
-
-            // 以 15 分钟为粒度取整
-            int chargingTime = Math.Max(
-                900,
-                (int)Math.Round(remainingSeconds / 900.0) * 900
-            );
-
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                "--battery=1,{0},Infinity,{1:0.00}",
-                chargingTime,//(CommonHelper.RandomRange(0, 10) % 5 == 0 ? chargingTime : "Infinity"),
-                percent / 100.0
-            );
+                <= 2 => 512L * 1024 * 1024 + rng.Next(0, 64) * 1024L * 1024L,
+                4 => 1024L * 1024 * 1024 + rng.Next(32, 160) * 1024L * 1024L,
+                _ => 2048L * 1024 * 1024 + rng.Next(64, 256) * 1024L * 1024L
+            };
+            long used = (rng.Next(140, 420) * 100_000L) + rng.Next(0, 99_999);
+            long headroom = (rng.Next(25, 140) * 100_000L) + rng.Next(0, 99_999);
+            long total = Math.Min(limit - 1024 * 1024, used + headroom);
+            return $"--js-memory-info=\"{used}|{total}|{limit}\"";
         }
-        public static string GenerateBatteryArgument()
+
+        public static string FormatQuotedSwitch(string switchName, string value)
         {
-            // 当前电量：25% ~ 95%
-            int batteryPercent = CommonHelper.RandomRange(25, 96);
+            var sanitized = (value ?? string.Empty)
+                .Replace("\r", " ")
+                .Replace("\n", " ")
+                .Replace("\"", "\\\"");
+            return $"{switchName}=\"{sanitized}\"";
+        }
 
-            // 假设满电续航：4 ~ 12 小时
-            int fullBatterySeconds = CommonHelper.RandomRange(
-                4 * 3600,
-                12 * 3600 + 1
-            );
-
-            // 根据剩余电量估计放电时间
-            int remainingSeconds = (int)Math.Round(
-                fullBatterySeconds * batteryPercent / 100.0
-            );
-
-            // 按15分钟粒度取整
-            remainingSeconds = Math.Max(
-                900,
-                (int)Math.Round(remainingSeconds / 900.0) * 900
-            );
-
-            double level = batteryPercent / 100.0;
-
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                "--battery=0,Infinity,{0},{1:0.00}",
-                remainingSeconds,
-                level
-            );
+        /// <summary>
+        /// 真实 Chrome navigator.deviceMemory 仅返回 2 的幂档位（1 / 2 / 4 / 8 GB，上限 8），
+        /// 向下对齐防止出现 6GB / 12GB 等非规范值暴露模拟特征。
+        /// </summary>
+        internal static int NormalizeDeviceMemory(int rawRamGb)
+        {
+            if (rawRamGb <= 0) return 8;
+            if (rawRamGb >= 8) return 8;
+            if (rawRamGb >= 4) return 4;
+            if (rawRamGb >= 2) return 2;
+            return 1;
         }
 
 
@@ -982,6 +971,11 @@ namespace QTP.Plugins
                 {
                     try { await _browserRuntime.DisposeAsync(); }
                     catch (Exception ex) { LogWriteLine($"Browser runtime cleanup failed: {ex.Message}"); }
+                    finally
+                    {
+                        _browserRuntime = null;
+                        _ownsBrowserRuntime = false;
+                    }
                 }
             }
         }
@@ -1011,13 +1005,15 @@ namespace QTP.Plugins
             string model = ctx.Config.TaskArgs.SelectToken("dev.model")?.Value<string>() ?? "";
 
 
-            // 1. 固定 Seed
-            var device = ctx.Config.TaskArgs["dev"] as JObject
-                ?? throw new ArgumentException("任务参数缺少 dev 设备对象");
-            int accountSeed = StableSeed.Create(device);
+            // 1. 固定 Seed（设备 + 网络稳定组合）
+            if (ctx.Config.TaskArgs["dev"] is not JObject)
+                throw new ArgumentException("任务参数缺少 dev 设备对象");
+            int accountSeed = StableSeed.CreateWithNetwork(ctx.Config.TaskArgs);
             var postureToken = ctx.Config.TaskArgs["touchPosture"];
             var postureText = postureToken?.Type == JTokenType.String ? postureToken.Value<string>() : null;
-            var posture = SMAd.TouchPostureSelector.Resolve(postureText);
+            var posture = SMAd.TouchPostureSelector.Resolve(
+                postureText,
+                StableSeed.CreateRandom(accountSeed, "touch-posture"));
             var handedness = posture == HandPosture.LeftHandOneHanded ? HumanHandedness.Left : HumanHandedness.Right;
             var user = PostureProfiles.Apply(posture, HumanUserProfile.CreateRandom(accountSeed, handedness));
             LogWriteLine($"{Title}:Touch posture={posture}");
@@ -1341,18 +1337,13 @@ namespace QTP.Plugins
             int sh = 0;
             if (os == 1 || os == 2)
             {
-                var ratio = taskArgs.SelectToken("dev.ratio")?.Value<float?>() ?? 0.0f;
-                var profileResult = AndroidViewportMatcher.Match(sw1, sh1, make, model);
-                if (ratio > 0)
-                {
-                    profileResult.DeviceScaleFactor = ratio;
-                    profileResult.CssWidth = (int)(sw1 / ratio);
-                    profileResult.CssHeight = (int)(sh1 / ratio);
-                }
+                // 忽略接口中的 dev.ratio（如 ppi/160 算出的非标准小数），统一采用 AndroidViewportMatcher 演化的市场合理 DPR
+                // 传入设备+网络稳定种子：75% 保持该型号出厂默认密度，25% 模拟用户调整“显示大小”的相邻标准档位
+                int sessionSeed = StableSeed.CreateWithNetwork(taskArgs);
+                var profileResult = AndroidViewportMatcher.Match(sw1, sh1, make, model, sessionSeed);
                 deviceScale = profileResult.DeviceScaleFactor;
                 sw = profileResult.CssWidth;
                 sh = profileResult.CssHeight;
-
             }
             else
             {
@@ -1376,7 +1367,7 @@ namespace QTP.Plugins
             sw = taskArgs.SelectToken("dev.cssWidth")?.Value<int?>() ?? sw;
             sh = taskArgs.SelectToken("dev.cssHeight")?.Value<int?>() ?? sh;
 
-            var maxTouchPoints = os == 1 || os == 2 ? CommonHelper.RandomRange(5, 6) : 0;
+            var maxTouchPoints = os == 1 || os == 2 ? 5 : 0;
 
             var kernelVersion = taskArgs.SelectToken("kernelVersion")?.Value<string>() ?? _appSettings.KernelVersion;
             var processIndex = taskArgs.SelectToken("processIndex")?.Value<int>() ?? 1;
@@ -1515,14 +1506,9 @@ namespace QTP.Plugins
 
         private List<string> BuildChromiumArgs(TaskConfig config, out string proxyServer)
         {
-
-
-            var scaleX = config.TaskArgs.SelectToken("scaleX")?.Value<float>() ?? 1.0;
-            var scaleY = config.TaskArgs.SelectToken("scaleY")?.Value<float>() ?? 1.0;
-
             var display = config.DisplayProfile ??= DeviceDisplayProfile.From(config);
 
-            var args = (new List<string>
+            var args = new List<string>
             {
                 "--disable-field-trial-config",
                 "--disable-background-networking",
@@ -1531,57 +1517,62 @@ namespace QTP.Plugins
                 "--disable-breakpad",
                 "--no-default-browser-check",
                 "--disable-dev-shm-usage",
-                "--disable-edgeupdater",
-                "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion,DnsOverHttps,UseDnsHttpsSvcbAlpn",
-                "--enable-features=CDPScreenshotNewSurface",
+                "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,HttpsFirstBalancedMode,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeIncognito,HttpsFirstModeV2ForEngagedSites,HttpsFirstModeV2ForTypicallySecureUsers,HttpsOnlyModeForAdvancedProtectionUsers,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,DnsOverHttps,UseDnsHttpsSvcbAlpn",
                 "--disable-hang-monitor",
                 "--disable-prompt-on-repost",
                 "--disable-renderer-backgrounding",
-                "--force-color-profile=srgb",
                 "--no-first-run",
                 "--password-store=basic",
                 "--use-mock-keychain",
                 "--no-service-autorun",
-                "--edge-skip-compat-layer-relaunch",
-                "--disable-blink-features=AutomationControlled",
-                "--disable-gpu",
-                "--enable-unsafe-swiftshader",
-                "--disable-http2-grease-settings",
                 "--force-prefers-no-reduced-motion",
                 "--virtual-clipboard",
-                "--touch-events=enabled",
-                $"--user-agent=\"{config.UserAgent}\"",
-                $"--window-position=0,0",
-                $"--window-size={display.WindowWidth},{display.WindowHeight}",
-                "--force-device-scale-factor=1",
+                "--window-position=0,0",
                 $"--device-pixel-ratio={display.DprArgument}",
                 $"--screen-size={display.ScreenWidth},{display.ScreenHeight}",
-                $"--screen-avail-size={display.AvailableWidth},{display.AvailableHeight}",
-                $"--screen-color-depth=24",
-            }).Distinct().ToList();
+                "--screen-color-depth=24",
+            };
 
-
-            if (config.Os == 1 || config.Os == 2)
+            var normalizedUa = DeviceFingerprintNormalizer.NormalizeAndroidUserAgent(config.UserAgent, display.Mobile && config.Os == 1);
+            if (!string.IsNullOrWhiteSpace(normalizedUa))
             {
+                args.Add(FormatQuotedSwitch("--user-agent", normalizedUa));
+            }
 
+            if (display.Mobile)
+            {
+                args.Add("--touch-events=enabled");
+                args.Add($"--status-bar-height={display.StatusBarHeight}");
+                args.Add($"--address-bar-height={display.AddressBarHeight}");
+                args.Add($"--bottom-bar-height={display.BottomBarHeight}");
+                args.Add($"--nav-bar-height={display.NavBarHeight}");
+                args.Add("--mobile-autohide-toolbar");
+                if (display.HasExplicitAvailableSize)
+                {
+                    args.Add($"--screen-avail-size={display.AvailableWidth},{display.AvailableHeight}");
+                }
+            }
+            else
+            {
+                args.Add($"--window-size={display.WindowWidth},{display.WindowHeight}");
+                args.Add($"--screen-avail-size={display.AvailableWidth},{display.AvailableHeight}");
             }
 
             proxyServer = string.Empty;
             var isProxyMode = config.TaskArgs.SelectToken("isProxyMode")?.Value<bool>() ?? false;
             if (isProxyMode)
             {
-                proxyServer = config.TaskArgs.SelectToken("proxy_server")!.Value<string>();
+                proxyServer = config.TaskArgs.SelectToken("proxy_server")!.Value<string>() ?? string.Empty;
                 var protocol = config.TaskArgs.SelectToken("protocol")?.Value<string>();
-                var endpoint = ProxyFailureClassifier.Address(proxyServer!, protocol);
-                args.Add($"--proxy-server=\"{endpoint}\"");
-                if (new Uri(endpoint).Scheme == "socks5")
+                var endpoint = ProxyFailureClassifier.Address(proxyServer, protocol);
+                args.Add(FormatQuotedSwitch("--proxy-server", endpoint));
+                if (Uri.TryCreate(endpoint, UriKind.Absolute, out var proxyUri) &&
+                    string.Equals(proxyUri.Scheme, "socks5", StringComparison.OrdinalIgnoreCase))
                 {
-                    var proxyServerIp = new Uri(endpoint).Host;
-                    if (!string.IsNullOrWhiteSpace(proxyServerIp))
-                        args.Add($"--host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE {proxyServerIp}\"");
-                    args.Add($"--proxy-bypass-list=<-loopback>");
+                    if (!string.IsNullOrWhiteSpace(proxyUri.Host))
+                        args.Add(FormatQuotedSwitch("--host-resolver-rules", $"MAP * ~NOTFOUND , EXCLUDE {proxyUri.Host}"));
+                    args.Add("--proxy-bypass-list=<-loopback>");
                 }
-
             }
 
             if (config.TaskArgs.SelectToken("isHiddenMode")?.Value<bool>() ?? false)
@@ -1594,7 +1585,7 @@ namespace QTP.Plugins
             }
 
             args.AddRange(InitFPArgs(config.TaskArgs, config.MaxTouchPoints));
-            return args;
+            return args.Distinct().ToList();
         }
 
         private async Task ConfigureContextAsync(WorkerRunContext ctx, CancellationToken token)
@@ -1623,16 +1614,7 @@ namespace QTP.Plugins
                         new { stage = ctx.LifecycleStage });
                 });
 
-            if (ctx.Config.TaskArgs.SelectToken("ipInfo.lon") != null &&
-                ctx.Config.TaskArgs.SelectToken("ipInfo.lat") != null)
-            {
-                await ctx.Context.SetGeolocationAsync(new Geolocation
-                {
-                    Latitude = ctx.Config.TaskArgs.SelectToken("ipInfo.lat")!.Value<float>(),
-                    Longitude = ctx.Config.TaskArgs.SelectToken("ipInfo.lon")!.Value<float>()
-                });
-            }
-
+            // 地理位置已通过 --geolocation + --allow-permissions=geolocation 原生注入，不再使用 Playwright CDP 覆写。
             var firstPage = ctx.Context.Pages.Count == 0 ? await ctx.Context.NewPageAsync().WaitAsync(token) : ctx.Context.Pages[0];
             await ActivatePageAsync(ctx, firstPage, token);
         }
@@ -1727,7 +1709,10 @@ namespace QTP.Plugins
         {
             await InitPageAsync(ctx, page, token);
             var session = await ctx.CdpManager!.GetOrCreateSessionAsync(page);
-            await CdpTouchRuntime.InitializeAsync(page, session, ctx.Config.MaxTouchPoints, token);
+            if (ctx.Config.Os is 1 or 2)
+                CdpTouchRuntime.MarkNativeTouchInitialized(page, session);
+            else
+                await CdpTouchRuntime.InitializeAsync(page, session, ctx.Config.MaxTouchPoints, token);
             ctx.SetActivePage(page, session);
         }
 
@@ -1767,9 +1752,11 @@ namespace QTP.Plugins
                     actualWindow
                 });
             LogWriteLine($"Display: screen={display.ScreenWidth}x{display.ScreenHeight}, available={display.AvailableWidth}x{display.AvailableHeight}, viewportTarget={display.ViewportWidth}x{display.ViewportHeight}, DPR={display.DprArgument}, window(DIP)={actualWindow}");
-            await cdpSession.SendAsync("Page.enable").WaitAsync(TimeSpan.FromSeconds(5), token);
 
-            await CdpTouchRuntime.InitializeAsync(page, cdpSession, ctx.Config.MaxTouchPoints, token);
+            if (display.Mobile)
+                CdpTouchRuntime.MarkNativeTouchInitialized(page, cdpSession);
+            else
+                await CdpTouchRuntime.InitializeAsync(page, cdpSession, ctx.Config.MaxTouchPoints, token);
             SmAdTouch.Bind(page, cdpSession, token, ctx.human);
             page.Close += (_, _) =>
             {
@@ -1906,7 +1893,7 @@ namespace QTP.Plugins
             }
 
             result.QueryWord = retry.Value;
-            result.FirstPageUrl = result.FirstPageUrl.Replace("[QUERY]", retry.Value);
+            result.FirstPageUrl = result.FirstPageUrl.Replace("[QUERY]", Uri.EscapeDataString(retry.Value));
             LogWriteLine($"{this.Title}:搜索词条{retry.Value}");
             _aggregator.EnqueueAdWordExtracted(retry.Value);
 
@@ -2421,7 +2408,7 @@ namespace QTP.Plugins
             if (filtered.Count > 0)
             {
                 var groups = filtered
-                       .GroupBy(x => new Uri(x.Url).Host, StringComparer.OrdinalIgnoreCase)
+                       .GroupBy(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) ? uri.Host : x.Url, StringComparer.OrdinalIgnoreCase)
                        .OrderByDescending(g => g.Count())
                        .ToList();
 
@@ -2653,118 +2640,7 @@ namespace QTP.Plugins
                 await Task.Delay(CommonHelper.RandomRange(2500, 3500), token);
 
                 await BrowseForAsync(ctx, 3, 8, token);
-
-                if (!_appSettings.NoTrigger1688Shop || CommonHelper.Chance(0.25))
-                {
-                    var locator_detail = ctx.Page!.Locator("*:text-is('全部商品')");
-                    var locator_detail_count = await locator_detail.CountAsync();
-                    if (locator_detail_count == 0)
-                    {
-                        locator_detail = ctx.Page.Locator("*:text-is('进店看看')");
-                        locator_detail_count = await locator_detail.CountAsync();
-                    }
-                    if (locator_detail_count == 0)
-                    {
-                        locator_detail = ctx.Page.Locator("*:text-is('进店看厂')");
-                        locator_detail_count = await locator_detail.CountAsync();
-                    }
-                    if (locator_detail_count == 0)
-                    {
-                        locator_detail = ctx.Page.Locator(".recommend-container");
-                        locator_detail_count = await locator_detail.CountAsync();
-                    }
-
-                    if (locator_detail_count > 0)
-                    {
-                        await ctx.human!.MoveToElementAsync(
-                            ctx.Page!,
-                            ctx.CdpSession!,
-                            locator_detail,
-                            maxSwipes: 10,
-                            cancellationToken: token);
-
-
-                        if (!await IsElementPartiallyVisibleAsync(locator_detail))
-                        {
-                            await SmAdTouch.ScrollFallbackAsync(ctx.Page!, locator_detail, token);
-                        }
-
-
-
-                        await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
-                        var clickRes2 = await ClickAndDetectNavigationAsync(ctx, locator_detail.First, token);
-                        if (clickRes2.Navigated)
-                        {
-                            await ClearPageCloseBtn(ctx.Page, ctx.CdpSession!);
-                            await Task.Delay(CommonHelper.RandomRange(200, 300), token);
-                            await ClearSuccessTipNewCloseNew(ctx.Page, ctx.CdpSession!);
-                            await Task.Delay(CommonHelper.RandomRange(2500, 3500), token);
-                            await BrowseForAsync(ctx, 3, 8, token);
-
-                            locator_detail = ctx.Page
-                                .Locator("a[href]:visible")
-                                .Filter(new() { Visible = true })
-                                .First;
-
-                            if (await locator_detail.CountAsync() > 0)
-                            {
-                                await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
-
-                                await ctx.human!.MoveToElementAsync(
-                                    ctx.Page!,
-                                    ctx.CdpSession!,
-                                    locator_detail.First,
-                                    maxSwipes: 10,
-                                    cancellationToken: token);
-
-                                if (!await IsElementPartiallyVisibleAsync(locator_detail.First))
-                                {
-                                    await SmAdTouch.ScrollFallbackAsync(ctx.Page!, locator_detail.First, token);
-                                }
-
-
-
-
-                                var clickRes3 = await ClickAndDetectNavigationAsync(ctx, locator_detail.First, token);
-                                if (clickRes3.Navigated)
-                                {
-                                    await ClearPageCloseBtn(ctx.Page, ctx.CdpSession!);
-                                    await Task.Delay(CommonHelper.RandomRange(200, 300), token);
-                                    await ClearSuccessTipNewCloseNew(ctx.Page, ctx.CdpSession!);
-                                    await Task.Delay(CommonHelper.RandomRange(2500, 3500), token);
-                                    await BrowseForAsync(ctx, 3, 8, token);
-
-                                }
-
-                            }
-                        }
-
-                    }
-                    else
-                    {
-                        locator_detail = ctx.Page
-                            .Locator("a[href]:visible")
-                            .Filter(new() { Visible = true })
-                            .First;
-
-                        if (await locator_detail.CountAsync() > 0)
-                        {
-                            var clickRes3 = await ClickAndDetectNavigationAsync(ctx, locator_detail.First, token);
-                            if (clickRes3.Navigated)
-                            {
-                                await ClearPageCloseBtn(ctx.Page, ctx.CdpSession!);
-                                await Task.Delay(CommonHelper.RandomRange(200, 300), token);
-                                await ClearSuccessTipNewCloseNew(ctx.Page, ctx.CdpSession!);
-                                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                await BrowseForAsync(ctx, 3, 8, token);
-                            }
-
-                        }
-                    }
-                }
-
-
-
+                await Browse1688ShopAsync(ctx, preferAllProductsFirst: true, token);
             }
             catch (OperationCanceledException)
             {
@@ -2790,13 +2666,15 @@ namespace QTP.Plugins
 
             try
             {
+                // 每次进入 1688 详情页先累加分母 dsp_rfq1688，保证询价比率计算准确
+                _aggregator.AddLocalMetric(ctx.Config.TaskId, "dsp_rfq1688");
                 var metrics = _aggregator.GetLocalMetrics(ctx.Config.TaskId, "dsp_rfq1688", "dsp_rfq1688_click");
                 if (metrics["dsp_rfq1688"] > 0)
                     LogWriteLine($"1688询价比率:{(metrics["dsp_rfq1688_click"] / (double)metrics["dsp_rfq1688"] * 100):N2}%");
 
                 bool canClick = _appSettings.Rfq1688 && (_appSettings.Rfq1688Rate == 100
                     || metrics["dsp_rfq1688_click"] == 0
-                    || ((metrics["dsp_rfq1688_click"] / (double)metrics["dsp_rfq1688"]) * 100 < _appSettings.Rfq1688Rate));
+                    || (metrics["dsp_rfq1688"] > 0 && (metrics["dsp_rfq1688_click"] / (double)metrics["dsp_rfq1688"]) * 100 < _appSettings.Rfq1688Rate));
 
                 if (!canClick)
                 {
@@ -2889,99 +2767,7 @@ namespace QTP.Plugins
                 await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
 
                 await BrowseForAsync(ctx, 3, 8, token);
-
-                if (!_appSettings.NoTrigger1688Shop || CommonHelper.Chance(0.25))
-                {
-                    var locator = ctx.Page.Locator("*:text-is('进店看看')");
-                    var locator_count = await locator.CountAsync();
-                    if (locator_count == 0)
-                    {
-                        locator = ctx.Page.Locator("*:text-is('进店看厂')");
-                        locator_count = await locator.CountAsync();
-                    }
-                    if (locator_count == 0)
-                    {
-                        locator = ctx.Page.Locator("*:text-is('全部商品')");
-                        locator_count = await locator.CountAsync();
-                    }
-                    if (locator_count == 0)
-                    {
-                        locator = ctx.Page.Locator(".recommend-container");
-                        locator_count = await locator.CountAsync();
-                    }
-
-                    if (locator_count > 0)
-                    {
-
-                        await ctx.human!.MoveToElementAsync(
-                            ctx.Page!,
-                            ctx.CdpSession!,
-                            locator.First,
-                            maxSwipes: 10,
-                            cancellationToken: token);
-
-                        if (!await IsElementPartiallyVisibleAsync(locator.First))
-                        {
-                            await SmAdTouch.ScrollFallbackAsync(ctx.Page!, locator.First, token);
-
-                        }
-
-                        await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
-                        var clickRes2 = await ClickAndDetectNavigationAsync(ctx, locator.First, token);
-                        if (clickRes2.Navigated)
-                        {
-                            await ClearPageCloseBtn(ctx.Page, ctx.CdpSession!);
-                            await ClearSuccessTipNewCloseNew(ctx.Page, ctx.CdpSession!);
-                            await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-
-                            await BrowseForAsync(ctx, 3, 8, token);
-
-
-                            locator = ctx.Page
-                                .Locator("a[href]:visible")
-                                .Filter(new() { Visible = true })
-                                .First;
-
-                            if (await locator.CountAsync() > 0)
-                            {
-                                var clickRes3 = await ClickAndDetectNavigationAsync(ctx, locator.First, token);
-                                if (clickRes3.Navigated)
-                                {
-                                    await ClearPageCloseBtn(ctx.Page, ctx.CdpSession!);
-                                    await ClearSuccessTipNewCloseNew(ctx.Page, ctx.CdpSession!);
-                                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                    await BrowseForAsync(ctx, 3, 8, token);
-                                }
-
-                            }
-                        }
-
-                    }
-                    else
-                    {
-                        locator = ctx.Page
-                            .Locator("a[href]:visible")
-                            .Filter(new() { Visible = true })
-                            .First;
-
-                        if (await locator.CountAsync() > 0)
-                        {
-                            var clickRes3 = await ClickAndDetectNavigationAsync(ctx, locator.First, token);
-                            if (clickRes3.Navigated)
-                            {
-                                await ClearPageCloseBtn(ctx.Page, ctx.CdpSession!);
-                                await ClearSuccessTipNewCloseNew(ctx.Page, ctx.CdpSession!);
-                                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                                await BrowseForAsync(ctx, 3, 8, token);
-
-
-                            }
-
-                        }
-                    }
-
-                }
-
+                await Browse1688ShopAsync(ctx, preferAllProductsFirst: false, token);
             }
             catch (OperationCanceledException)
             {
@@ -3076,24 +2862,26 @@ namespace QTP.Plugins
                     StrictPreferredArea = false,
                     MaxCount = 50
                 };
-                var nodes = await PlaywrightClickableHelper.GetClickableNodesAsync(ctx.Page, options);
-                if (nodes.Count() > 0)
+                var nodes = await PlaywrightClickableHelper.GetClickableNodesAsync(ctx.Page, options, token);
+                if (nodes.Count > 0)
                 {
-                    foreach (var node in nodes.Take(2).OrderByDescending(g => Guid.NewGuid()))
+                    foreach (var node in nodes.Take(2).OrderByDescending(_ => Guid.NewGuid()))
                     {
                         if (string.IsNullOrWhiteSpace(node.Selector))
                             continue;
                         try
                         {
-                            var locator = ctx.Page.Locator(node.Selector).First;
+                            var frame = node.SourceFrame ?? ctx.Page.MainFrame;
+                            var locator = frame.Locator(node.Selector).First;
                             if (await locator.CountAsync() == 0)
                                 continue;
-                            clickResult = await ClickAndDetectNavigationAsync(ctx, locator.First, token);
+                            clickResult = await ClickAndDetectNavigationAsync(ctx, locator, token);
                             if (clickResult.Navigated)
                             {
                                 break;
                             }
                         }
+                        catch (OperationCanceledException) { throw; }
                         catch
                         {
                         }
@@ -3106,24 +2894,26 @@ namespace QTP.Plugins
                     await BrowseForAsync(ctx, 3, 8, token);
 
                     await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
-                    nodes = await PlaywrightClickableHelper.GetClickableNodesAsync(ctx.Page, options);
-                    if (nodes.Count() > 0)
+                    nodes = await PlaywrightClickableHelper.GetClickableNodesAsync(ctx.Page, options, token);
+                    if (nodes.Count > 0)
                     {
-                        foreach (var node in nodes.Take(3).OrderByDescending(g => Guid.NewGuid()))
+                        foreach (var node in nodes.Take(3).OrderByDescending(_ => Guid.NewGuid()))
                         {
                             if (string.IsNullOrWhiteSpace(node.Selector))
                                 continue;
                             try
                             {
-                                var locator = ctx.Page.Locator(node.Selector).First;
+                                var frame = node.SourceFrame ?? ctx.Page.MainFrame;
+                                var locator = frame.Locator(node.Selector).First;
                                 if (await locator.CountAsync() == 0)
                                     continue;
-                                clickResult = await ClickAndDetectNavigationAsync(ctx, locator.First, token);
+                                clickResult = await ClickAndDetectNavigationAsync(ctx, locator, token);
                                 if (clickResult.Navigated)
                                 {
                                     break;
                                 }
                             }
+                            catch (OperationCanceledException) { throw; }
                             catch
                             {
                             }
@@ -3140,6 +2930,64 @@ namespace QTP.Plugins
         }
 
 
+
+        private async Task Browse1688ShopAsync(WorkerRunContext ctx, bool preferAllProductsFirst, CancellationToken token)
+        {
+            if (_appSettings.NoTrigger1688Shop && !CommonHelper.Chance(0.25))
+                return;
+
+            var selectors = preferAllProductsFirst
+                ? new[] { "*:text-is('全部商品')", "*:text-is('进店看看')", "*:text-is('进店看厂')", ".recommend-container" }
+                : new[] { "*:text-is('进店看看')", "*:text-is('进店看厂')", "*:text-is('全部商品')", ".recommend-container" };
+
+            ILocator? shopEntry = null;
+            foreach (var sel in selectors)
+            {
+                var candidate = ctx.Page!.Locator(sel);
+                if (await candidate.CountAsync() > 0)
+                {
+                    shopEntry = candidate.First;
+                    break;
+                }
+            }
+
+            if (shopEntry != null)
+            {
+                await ctx.human!.MoveToElementAsync(ctx.Page!, ctx.CdpSession!, shopEntry, maxSwipes: 10, cancellationToken: token);
+                if (!await IsElementPartiallyVisibleAsync(shopEntry))
+                    await SmAdTouch.ScrollFallbackAsync(ctx.Page!, shopEntry, token);
+
+                await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
+                var clickRes = await ClickAndDetectNavigationAsync(ctx, shopEntry, token);
+                if (!clickRes.Navigated)
+                    return;
+
+                await ClearPageCloseBtn(ctx.Page!, ctx.CdpSession!);
+                await Task.Delay(CommonHelper.RandomRange(200, 300), token);
+                await ClearSuccessTipNewCloseNew(ctx.Page!, ctx.CdpSession!);
+                await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+                await BrowseForAsync(ctx, 3, 8, token);
+            }
+
+            var detailLink = ctx.Page!.Locator("a[href]:visible").Filter(new() { Visible = true }).First;
+            if (await detailLink.CountAsync() > 0)
+            {
+                await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
+                await ctx.human!.MoveToElementAsync(ctx.Page!, ctx.CdpSession!, detailLink, maxSwipes: 10, cancellationToken: token);
+                if (!await IsElementPartiallyVisibleAsync(detailLink))
+                    await SmAdTouch.ScrollFallbackAsync(ctx.Page!, detailLink, token);
+
+                var clickRes = await ClickAndDetectNavigationAsync(ctx, detailLink, token);
+                if (clickRes.Navigated)
+                {
+                    await ClearPageCloseBtn(ctx.Page!, ctx.CdpSession!);
+                    await Task.Delay(CommonHelper.RandomRange(200, 300), token);
+                    await ClearSuccessTipNewCloseNew(ctx.Page!, ctx.CdpSession!);
+                    await Task.Delay(CommonHelper.RandomRange(2000, 3000), token);
+                    await BrowseForAsync(ctx, 3, 8, token);
+                }
+            }
+        }
 
         private async Task TryHandleAllAsync(WorkerRunContext ctx, CancellationToken token)
         {
@@ -3163,10 +3011,8 @@ namespace QTP.Plugins
         private async Task RunTestBranchAsync(WorkerRunContext ctx, EntryPreparationResult entry, CancellationToken token)
         {
             LogWriteLine("huadong");
-            await Task.Delay(5000);
-            //await HandleLandingPageAsync(ctx, token);
+            await Task.Delay(5000, token);
             await Task.Delay(TimeSpan.FromSeconds(150), token);
-
         }
 
         #endregion
@@ -3201,18 +3047,22 @@ namespace QTP.Plugins
             var locators = ctx.Page!.Locator(selector);
             int count = await locators.CountAsync();
 
-            var clickable = new List<ILocator>();
-            for (int i = 0; i < count; i++)
+            // 避免大页面数百个链接逐一 RPC 探测：随机抽样最多 24 个候选并凑齐 6 个可见项即停
+            var indices = Enumerable.Range(0, count).OrderBy(_ => Random.Shared.Next()).Take(24);
+            var clickable = new List<ILocator>(6);
+            foreach (var i in indices)
             {
                 token.ThrowIfCancellationRequested();
 
                 var link = locators.Nth(i);
                 if (await link.IsVisibleAsync() && await link.IsEnabledAsync())
+                {
                     clickable.Add(link);
+                    if (clickable.Count >= 6) break;
+                }
             }
 
-            // Bound the work even on pages containing hundreds of links.
-            foreach (var link in clickable.OrderBy(_ => Guid.NewGuid()).Take(3))
+            foreach (var link in clickable.Take(3))
             {
                 token.ThrowIfCancellationRequested();
 

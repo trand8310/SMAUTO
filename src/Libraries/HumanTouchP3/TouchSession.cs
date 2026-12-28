@@ -60,12 +60,11 @@ public sealed class TouchSession
         double right = Math.Min(viewport[0], box.X + box.Width), bottom = Math.Min(viewport[1], box.Y + box.Height);
         if (right - left < 24 || bottom - top < 24) return null;
         var resolver = new ScrollTargetResolver();
-        var target = await resolver.GetAtPointAsync(page, (left + right) / 2, (top + bottom) / 2, token);
-        var key = await element.EvaluateAsync<string?>("el => window.__htp3Scroll?.ids.get(el) ?? null").WaitAsync(token);
+        await using var target = await resolver.GetAtPointAsync(page, (left + right) / 2, (top + bottom) / 2, token);
         var direction = up ? HumanSwipeDirection.Up : HumanSwipeDirection.Down;
-        if (target.Kind != "element" || target.Key != key || !resolver.CanScroll(target, direction)) return null;
+        if (target.Kind != "element" || !await resolver.MatchesElementAsync(target, element, token) || !resolver.CanScroll(target, direction)) return null;
         return await _operator.Engine.SwipeInsideElementAsync(page, cdp, element,
-            new HumanTouchRequest { Direction = direction, Intent = SwipeIntent.Reading, ExpectedScrollTargetKey = target.Key }, token);
+            new HumanTouchRequest { Direction = direction, Intent = SwipeIntent.Reading, ExpectedScrollElement = element }, token);
     }
 
     // The caller must designate a non-interactive pad in a controlled fixture. This is an opt-in,

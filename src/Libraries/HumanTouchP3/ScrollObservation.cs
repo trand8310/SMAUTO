@@ -32,7 +32,7 @@ public sealed partial class HumanTouchEngine
         using var input = await HumanInputCoordinator.AcquireAsync(Session, token);
         Validate(page, cdp);
         if (!IsCurrentBinding(page, cdp)) throw new InvalidOperationException("Page binding changed.");
-        var initial = await _scrollResolver.GetAtPointAsync(page, x, y, token);
+        await using var initial = await _scrollResolver.GetAtPointAsync(page, x, y, token);
         var last = initial; var stable = 0; bool moved = false;
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < timeout)

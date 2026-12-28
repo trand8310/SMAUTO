@@ -6,20 +6,24 @@ namespace SMAd
 
     public static class CenterClickableFinder
     {
-        private const string MarkerAttr = "data-oai-click-candidate";
-
-
-        public static async Task<int> MarkCandidatesAsync(
+        /// <summary>
+        /// 只读扫描视口中心区域可点击元素并返回 ElementHandle 列表，不向 DOM 写入任何自定义属性，
+        /// 且兼容 CDP 附加模式（page.ViewportSize == null 时自动回退到 window.innerWidth/innerHeight）。
+        /// 调用方负责释放返回的 IElementHandle。
+        /// </summary>
+        public static async Task<List<IElementHandle>> FindCandidatesAsync(
             IPage page,
             double xMinRatio = 0.30,
             double xMaxRatio = 0.70,
             double yMinRatio = 0.30,
             double yMaxRatio = 0.70,
             int xSteps = 5,
-            int ySteps = 5)
+            int ySteps = 5,
+            CancellationToken cancellationToken = default)
         {
-            if (page == null || page.IsClosed || page.ViewportSize == null)
-                return 0;
+            var handles = new List<IElementHandle>();
+            if (page == null || page.IsClosed)
+                return handles;
 
             NormalizeArgs(
                 page,
@@ -32,19 +36,22 @@ namespace SMAd
                 out int vw,
                 out int vh);
 
-            var script = BuildFinderScript(returnMarkedCount: true);
-
-            return await page.EvaluateAsync<int>(
+            var script = BuildFinderScript();
+            await using var arrayHandle = await page.EvaluateHandleAsync(
                 script,
-                new object[] { vw, vh, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps, MarkerAttr });
-        }
+                new object[] { vw, vh, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps })
+                .WaitAsync(cancellationToken);
 
-
-
-
-        public static ILocator GetMarkedLocator(IPage page)
-        {
-            return page.Locator($"[{MarkerAttr}='1']");
+            var props = await arrayHandle.GetPropertiesAsync().WaitAsync(cancellationToken);
+            foreach (var kv in props.OrderBy(p => int.TryParse(p.Key, out var idx) ? idx : int.MaxValue))
+            {
+                var el = kv.Value.AsElement();
+                if (el != null)
+                    handles.Add(el);
+                else
+                    await kv.Value.DisposeAsync();
+            }
+            return handles;
         }
 
         private static void NormalizeArgs(
@@ -58,8 +65,8 @@ namespace SMAd
             out int vw,
             out int vh)
         {
-            vw = page.ViewportSize!.Width;
-            vh = page.ViewportSize!.Height;
+            vw = page.ViewportSize?.Width ?? 0;
+            vh = page.ViewportSize?.Height ?? 0;
 
             xMinRatio = ClampRatio(xMinRatio);
             xMaxRatio = ClampRatio(xMaxRatio);
@@ -84,13 +91,15 @@ namespace SMAd
         }
 
 
-        private static string BuildFinderScript(bool returnMarkedCount)
+        private static string BuildFinderScript()
         {
             var sb = new StringBuilder();
 
             sb.Append(
-@"([vw, vh, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps, markerAttr]) => {
-    document.querySelectorAll('[' + markerAttr + '=""1""]').forEach(el => el.removeAttribute(markerAttr));
+@"([vwArg, vhArg, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps]) => {
+    const vw = vwArg > 0 ? vwArg : (window.innerWidth || document.documentElement.clientWidth || 0);
+    const vh = vhArg > 0 ? vhArg : (window.innerHeight || document.documentElement.clientHeight || 0);
+    if (vw <= 0 || vh <= 0) return [];
 
     function buildPercents(min, max, steps) {
         if (steps <= 1) return [(min + max) / 2];
@@ -440,12 +449,7 @@ namespace SMAd
         if (tag === 'input') score += 20;
 
         results.push({
-            tagName: tag,
-            selectorHint: getSelectorHint(hit),
-            centerX: cx,
-            centerY: cy,
-            width: rect.width,
-            height: rect.height,
+            el: hit,
             score: score
         });
 
@@ -464,29 +468,15 @@ namespace SMAd
                 const hit = getClickableAncestor(raw);
                 if (!hit) continue;
 
-                if (addResult(hit)) {
-                    hit.setAttribute(markerAttr, '1');
-                    markedCount++;
-                }
-
+                addResult(hit);
                 break;
             }
         }
     }
 
     results.sort((a, b) => b.score - a.score);
-");
-
-            if (returnMarkedCount)
-            {
-                sb.Append("return markedCount;");
-            }
-            else
-            {
-                sb.Append("return results;");
-            }
-
-            sb.Append("}");
+    return results.map(r => r.el);
+}");
 
             return sb.ToString();
         }

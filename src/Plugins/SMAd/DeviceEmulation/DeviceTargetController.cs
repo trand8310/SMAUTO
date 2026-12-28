@@ -196,9 +196,8 @@ public sealed class DeviceTargetController : IAsyncDisposable
     {
         try
         {
-            // Preserve the screen and viewport initialized by the native kernel.
-            if (_profile.Mobile)
-                await SendAsync(session, "Emulation.setTouchEmulationEnabled", new { enabled = true, maxTouchPoints = Math.Clamp(_touchPoints, 1, 16) });
+            // chromium135_v2 已通过 --touch-events=enabled --max-touch-points=N 在内核层原生开启移动端触摸模拟，
+            // 这里不再重复下发 Emulation.setTouchEmulationEnabled，避免多余的 CDP 覆写痕迹。
             // This connection only consumes Target events. Page.enable belongs to the page's business session.
             await SendAsync(session, "Runtime.runIfWaitingForDebugger", new { });
         }
@@ -269,6 +268,7 @@ public sealed class DeviceTargetController : IAsyncDisposable
             if (_failed == 0 && _socket.State == WebSocketState.Open)
                 await SendAsync(null, "Target.setAutoAttach", new { autoAttach = false, waitForDebuggerOnStart = false, flatten = true });
         }
+        catch { }
         finally
         {
             _shutdown.Cancel(); _socket.Abort();

@@ -3,7 +3,6 @@ using Microsoft.Playwright;
 using QTP.Common;
 using QTP.Plugins;
 using SMAd.Models;
-using System.Runtime.Intrinsics.Arm;
 namespace SMAd.LandingPolicy
 {
     public sealed class AiSiteLandingPageStrategy : ILandingPageStrategy

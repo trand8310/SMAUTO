@@ -27,7 +27,7 @@ namespace MainClient
                 appSettings.UVsTriggerOne = true;
                 appSettings.PVsTriggerOne = true;
                 appSettings.IpTtl = 180;
-                appSettings.DevApiUrl = "http://117.21.200.18:9000/api/fingerprint.php";
+                appSettings.DevApiUrl = "http://211.154.24.179:9000/api/fingerprint.php";
                 appSettings.TaskApiUrl = "http://117.21.200.221/client-v5.php";
                 appSettings.IsHiddenMode = true;
                 appSettings.IsProxyMode = true;
@@ -35,26 +35,34 @@ namespace MainClient
             }
         }
 
+        private static readonly object SaveLock = new();
+
         public static void Save<T>(string sectionName, T value)
         {
-            Dictionary<string, object> root;
-            if (File.Exists(FilePath))
+            lock (SaveLock)
             {
-                try
+                Dictionary<string, object> root;
+                if (File.Exists(FilePath))
                 {
-                    root = JsonConvert.DeserializeObject<Dictionary<string, object>>(File.ReadAllText(FilePath)) ?? new();
+                    try
+                    {
+                        root = JsonConvert.DeserializeObject<Dictionary<string, object>>(File.ReadAllText(FilePath)) ?? new();
+                    }
+                    catch
+                    {
+                        root = new();
+                    }
                 }
-                catch
+                else
                 {
                     root = new();
                 }
+                root[sectionName] = value!;
+                string json = JsonConvert.SerializeObject(root, Formatting.Indented);
+                string tmpPath = FilePath + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, FilePath, overwrite: true);
             }
-            else
-            {
-                root = new();
-            }
-            root[sectionName] = value;
-            File.WriteAllText(FilePath, JsonConvert.SerializeObject(root, Formatting.Indented));
         }
     }
 

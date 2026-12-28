@@ -147,14 +147,20 @@ public sealed class PageActionExecutor
             observationClock.Start();
             try
             {
+                static bool IsBrokenDestination(string currentUrl) =>
+                    string.IsNullOrWhiteSpace(currentUrl) ||
+                    currentUrl.Equals("about:blank", StringComparison.OrdinalIgnoreCase) ||
+                    currentUrl.StartsWith("chrome-error://", StringComparison.OrdinalIgnoreCase);
+
                 while (observationClock.ElapsedMilliseconds < observationDelayMs)
                 {
                     lifetime.Token.ThrowIfCancellationRequested();
-                    if (page.IsClosed || !ReferenceEquals(_ctx.ActivePage, binding) || page.Url != url) return false;
+                    // 允许广告落地页正常的客户端/追踪重定向，仅在页面关闭、活动页切换或落到错误页时判定失败
+                    if (page.IsClosed || !ReferenceEquals(_ctx.ActivePage, binding) || IsBrokenDestination(page.Url)) return false;
                     await Task.Delay((int)Math.Clamp(observationDelayMs - observationClock.ElapsedMilliseconds, 0, 100), lifetime.Token);
                 }
                 lifetime.Token.ThrowIfCancellationRequested();
-                return !page.IsClosed && ReferenceEquals(_ctx.ActivePage, binding) && page.Url == url;
+                return !page.IsClosed && ReferenceEquals(_ctx.ActivePage, binding) && !IsBrokenDestination(page.Url);
             }
             finally
             {

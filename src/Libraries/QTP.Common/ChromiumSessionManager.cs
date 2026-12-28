@@ -389,8 +389,19 @@ namespace QTP.Common
             return null;
         }
 
+        private static readonly HttpClient DevToolsProbeClient = new(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            ConnectTimeout = TimeSpan.FromSeconds(2),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+        })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+
         /// <summary>
-        /// 测试 DevTools /json/version 是否可访问
+        /// 测试 DevTools /json/version 是否可访问（复用静态无代理 HttpClient 避免高并发端口耗尽）
         /// </summary>
         private static async Task<bool> CanQueryDevToolsVersionAsync(
             int port,
@@ -404,19 +415,7 @@ namespace QTP.Common
 
             try
             {
-                using var handler = new SocketsHttpHandler
-                {
-                    UseProxy = false,
-                    AutomaticDecompression = DecompressionMethods.None,
-                    ConnectTimeout = TimeSpan.FromMilliseconds(timeoutMs)
-                };
-
-                using var httpClient = new HttpClient(handler)
-                {
-                    Timeout = Timeout.InfiniteTimeSpan
-                };
-
-                using var response = await httpClient.GetAsync(
+                using var response = await DevToolsProbeClient.GetAsync(
                     $"http://127.0.0.1:{port}/json/version",
                     HttpCompletionOption.ResponseHeadersRead,
                     ct).ConfigureAwait(false);

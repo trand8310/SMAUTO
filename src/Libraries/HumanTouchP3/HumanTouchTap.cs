@@ -139,11 +139,17 @@ public sealed partial class HumanTouchEngine
         await _dispatcher.DispatchWithinLeaseAsync(session, plan.Samples, plan.Gesture, Session.DeviceProfile, token,
             () => !page.IsClosed && IsCurrentBinding(page, session), log: message => LogTouchDiagnostic(log, message));
         Session.RecordTap();
+        var peakSample = plan.Samples[0];
+        for (int i = 1; i < plan.Samples.Count; i++)
+        {
+            if (plan.Samples[i].Force >= peakSample.Force)
+                peakSample = plan.Samples[i];
+        }
         LastTapTrace = new HumanTapTrace
         {
             X = x, Y = y, PlannedHoldMs = plan.HoldMs, ActualDurationMs = elapsed.Elapsed.TotalMilliseconds,
-            PeakForce = plan.Samples[1].Force, RadiusX = plan.Samples[1].RadiusX, RadiusY = plan.Samples[1].RadiusY
+            PeakForce = peakSample.Force, RadiusX = peakSample.RadiusX, RadiusY = peakSample.RadiusY
         };
-        log?.Invoke($"Tap: ({x:0.0},{y:0.0}), planned={plan.HoldMs}ms, actual={LastTapTrace.ActualDurationMs:0}ms, force={LastTapTrace.PeakForce:0.00}");
+        log?.Invoke($"Tap: ({x:0.0},{y:0.0}), planned={plan.HoldMs}ms, actual={LastTapTrace.ActualDurationMs:0}ms, moves={Math.Max(0, plan.Samples.Count - 1)}, force={LastTapTrace.PeakForce:0.00}");
     }
 }

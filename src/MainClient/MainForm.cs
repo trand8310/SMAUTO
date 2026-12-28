@@ -133,12 +133,14 @@ namespace MainClient
             };
             _uiTimer.Start();
 
-            this.FormClosing += (s, e) =>
+            this.FormClosed += (s, e) =>
             {
                 try
                 {
                     _uiTimer.Stop();
+                    _uiTimer.Dispose();
                     _uiLogCts.Cancel();
+                    _uiLogCts.Dispose();
                     UiLogChannel.Channel.Writer.TryComplete();
                 }
                 catch { }
@@ -180,23 +182,17 @@ namespace MainClient
 
         public void LogWriteLine(string message)
         {
-            _logger.LogInformation(message);
+            _logger.LogInformation("{Message}", message);
         }
         public void LogWriteLine(PluginLogEventArgs e)
         {
-            //if (IsPlaywrightTraceMessage(e.Message))
-            //{
-            //    // 额外写一份到 playwright-.log（由 Program.cs 中 [PWTRACE] 过滤规则分流）
-            //    _logger.LogInformation("[PWTRACE] {PluginMessage}", e.Message);
-            //}
-
             switch (e.Level)
             {
-                case LogLevel.Trace: _logger.LogTrace(e.Message); break;
-                case LogLevel.Debug: _logger.LogDebug(e.Message); break;
-                case LogLevel.Information: _logger.LogInformation(e.Message); break;
-                case LogLevel.Warning: _logger.LogWarning(e.Message); break;
-                case LogLevel.Error: _logger.LogError(e.Message); break;
+                case LogLevel.Trace: _logger.LogTrace("{Message}", e.Message); break;
+                case LogLevel.Debug: _logger.LogDebug("{Message}", e.Message); break;
+                case LogLevel.Information: _logger.LogInformation("{Message}", e.Message); break;
+                case LogLevel.Warning: _logger.LogWarning("{Message}", e.Message); break;
+                case LogLevel.Error: _logger.LogError("{Message}", e.Message); break;
             }
         }
 
@@ -1109,11 +1105,19 @@ namespace MainClient
 
         private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            System.IO.DirectoryInfo dir = new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
-            foreach (System.IO.FileInfo file in dir.GetFiles())
-                file.Delete();
-            Process.Start(new ProcessStartInfo { FileName = Environment.GetFolderPath(Environment.SpecialFolder.Startup), UseShellExecute = true });
+            var startupDir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+            var ownShortcut = Path.Combine(startupDir, "神马广告.lnk");
+            try
+            {
+                if (File.Exists(ownShortcut))
+                    File.Delete(ownShortcut);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "删除旧快捷方式失败: {Path}", ownShortcut);
+            }
             AppHelper.CreateShortcut("神马广告");
+            Process.Start(new ProcessStartInfo { FileName = startupDir, UseShellExecute = true });
         }
 
 
@@ -1133,12 +1137,18 @@ namespace MainClient
             button4.Enabled = false;
             Task.Run(async () =>
             {
-                await ReloadWordNames(_appSettings.WordType);
-
-                this.BeginInvoke(() =>
+                try
                 {
-                    button4.Enabled = true;
-                });
+                    await ReloadWordNames(_appSettings.WordType);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "刷新词库列表失败");
+                }
+                finally
+                {
+                    this.InvokeOnUiThreadIfRequired(() => button4.Enabled = true);
+                }
             });
         }
 
@@ -1687,11 +1697,15 @@ namespace MainClient
                 _logger.LogWarning("仅支持手机设备，跳过非手机任务。taskId={TaskId}, os={Os}", taskId, os);
                 return null;
             }
-            for (int retry = 0; retry < 5; retry++)
+            // 批量预取（默认 50 条/次，按并发自适应 20~100 条），配合服务端 Redis 原子分块游标将 API 请求量降低 50 倍且零撞行
+            int prefetchBatchSize = Math.Clamp(Math.Max(1, _appSettings.MaximumConcurrency) * 10, 20, 100);
+            for (int retry = 0; retry < 3; retry++)
             {
                 token.ThrowIfCancellationRequested();
+                if (retry > 0)
+                    await Task.Delay(retry * 400, token);
 
-                var dev = await _adeHelper.GetDeviceAsync(os, 1, token);
+                var dev = await _adeHelper.GetDeviceAsync(os, prefetchBatchSize, token);
                 if (dev == null) continue;
                 var original = dev.DeepClone();
                 try
@@ -2172,17 +2186,23 @@ namespace MainClient
                 };
                 _fileUpdater.ProgressChanged -= handler;
                 _fileUpdater.ProgressChanged += handler;
-                var zipFilePath = await _fileUpdater.DownloadBrowserAsync(_appSettings.TaskApiUrl, version);
-                var chromeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "File", "chrome-win", version);
-                if (!System.IO.Directory.Exists(chromeDir))
-                    System.IO.Directory.CreateDirectory(chromeDir);
-                ZipFile.ExtractToDirectory(zipFilePath, chromeDir);
-
-                this.InvokeOnUiThreadIfRequired(() =>
+                try
                 {
-                    toolStripProgressBarDownload.Width = 60;
-                    toolStripProgressBarDownload.Visible = false;
-                });
+                    var zipFilePath = await _fileUpdater.DownloadBrowserAsync(_appSettings.TaskApiUrl, version);
+                    var chromeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "File", "chrome-win", version);
+                    if (!System.IO.Directory.Exists(chromeDir))
+                        System.IO.Directory.CreateDirectory(chromeDir);
+                    ZipFile.ExtractToDirectory(zipFilePath, chromeDir, overwriteFiles: true);
+                }
+                finally
+                {
+                    _fileUpdater.ProgressChanged -= handler;
+                    this.InvokeOnUiThreadIfRequired(() =>
+                    {
+                        toolStripProgressBarDownload.Width = 60;
+                        toolStripProgressBarDownload.Visible = false;
+                    });
+                }
             });
         }
 
@@ -2199,17 +2219,22 @@ namespace MainClient
             var chromeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "File", "chrome-win", version, version);
             if (System.IO.Directory.Exists(chromeDir))
             {
-                _logger.LogInformation($"浏览器版本{version},已存在！");
+                _logger.LogInformation("浏览器版本 {Version} 已存在！", version);
                 return;
             }
             button6.Enabled = false;
-            await DownloadBrowserAsync(version).ContinueWith(t =>
+            try
             {
-                this.InvokeOnUiThreadIfRequired(() =>
-                {
-                    button6.Enabled = true;
-                });
-            });
+                await DownloadBrowserAsync(version);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "下载浏览器内核 {Version} 失败", version);
+            }
+            finally
+            {
+                this.InvokeOnUiThreadIfRequired(() => button6.Enabled = true);
+            }
         }
 
         private void button1_Click(object sender, EventArgs e)
@@ -2226,11 +2251,18 @@ namespace MainClient
                     string selectedFilePath = dialog.FileName;
                     Task.Run(async () =>
                     {
-                        await _adeHelper.UploadWordFileAsZipAsync(selectedFilePath);
-                        this.BeginInvoke(() =>
+                        try
                         {
-                            button1.Enabled = true;
-                        });
+                            await _adeHelper.UploadWordFileAsZipAsync(selectedFilePath);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "上传词库文件失败: {File}", selectedFilePath);
+                        }
+                        finally
+                        {
+                            this.InvokeOnUiThreadIfRequired(() => button1.Enabled = true);
+                        }
                     });
                 }
             }
@@ -2241,11 +2273,18 @@ namespace MainClient
             button7.Enabled = false;
             Task.Run(async () =>
             {
-                await _adeHelper.DownloadWordFileByNameAsync(_appSettings.WordName);
-                this.BeginInvoke(() =>
+                try
                 {
-                    button7.Enabled = true;
-                });
+                    await _adeHelper.DownloadWordFileByNameAsync(_appSettings.WordName);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "下载词库文件失败: {WordName}", _appSettings.WordName);
+                }
+                finally
+                {
+                    this.InvokeOnUiThreadIfRequired(() => button7.Enabled = true);
+                }
             });
         }
 
