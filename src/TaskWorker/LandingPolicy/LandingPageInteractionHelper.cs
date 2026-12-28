@@ -198,6 +198,42 @@ internal sealed record LandingBrowseProfile
         PauseMinMs = 1150,
         PauseMaxMs = 2200,
     };
+
+    /// <summary>通用聚合列表 / 信息流 / 招商目录页：中速扫读卡片，偶发回看对比。</summary>
+    public static LandingBrowseProfile GenericList { get; } = new()
+    {
+        InitialGlanceMinMs = 800,
+        InitialGlanceMaxMs = 1600,
+        StaticReadMinMs = 1700,
+        StaticReadMaxMs = 3000,
+        MinSwipes = 3,
+        MaxSwipes = 5,
+        LongPageMinSwipes = 4,
+        LongPageMaxSwipes = 7,
+        PrimaryIntent = SwipeIntent.Preview,
+        ReadingMixPercent = 45,
+        BackReviewChancePercent = 20,
+        PauseMinMs = 900,
+        PauseMaxMs = 1750,
+    };
+
+    /// <summary>品牌官网 / 活动激励专题页：偏慢浏览主视觉、权益与活动规则。</summary>
+    public static LandingBrowseProfile BrandActivity { get; } = new()
+    {
+        InitialGlanceMinMs = 1200,
+        InitialGlanceMaxMs = 2400,
+        StaticReadMinMs = 2200,
+        StaticReadMaxMs = 3600,
+        MinSwipes = 2,
+        MaxSwipes = 5,
+        LongPageMinSwipes = 4,
+        LongPageMaxSwipes = 6,
+        PrimaryIntent = SwipeIntent.Reading,
+        ReadingMixPercent = 70,
+        BackReviewChancePercent = 22,
+        PauseMinMs = 1200,
+        PauseMaxMs = 2300,
+    };
 }
 
 internal static class LandingPageInteractionHelper

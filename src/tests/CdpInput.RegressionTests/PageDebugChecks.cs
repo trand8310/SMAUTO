@@ -20,8 +20,11 @@ internal static class PageDebugChecks
               worker.MatchStrategy("https://detail.m.tmall.com/item.htm?id=123") == nameof(TaobaoLandingPageStrategy) &&
               worker.MatchStrategy("https://pro.m.jd.com/mall/active/abc/index.html") == nameof(JdLandingPageStrategy) &&
               worker.MatchStrategy("https://item.m.jd.com/100012345.html") == nameof(JdLandingPageStrategy) &&
-              worker.MatchStrategy("https://re.1688.com/offer/123.html") == nameof(AliLandingPageStrategy),
-              "淘宝/天猫/京东/1688 分别路由到专属差异化落地页策略");
+              worker.MatchStrategy("https://re.1688.com/offer/123.html") == nameof(AliLandingPageStrategy) &&
+              worker.MatchStrategy("https://ada.baidu.com/imlp/?imid=123") == nameof(CustomerServiceLandingPageStrategy) &&
+              worker.MatchStrategy("https://tb.53kf.com/code/client/abc/1") == nameof(CustomerServiceLandingPageStrategy) &&
+              worker.MatchStrategy("https://ryak66.kuaishang.cn/bs/im.htm") == nameof(CustomerServiceLandingPageStrategy),
+              "淘宝/天猫/京东/1688/在线客服 分别路由到专属差异化落地页策略");
         check(AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/page/search.html") == AliLandingPageStrategy.AliPageKind.SearchOrP4pList &&
               AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/zw/hamlet.html?scene=8") == AliLandingPageStrategy.AliPageKind.SearchOrP4pList &&
               AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/winport/b2b-123.html") == AliLandingPageStrategy.AliPageKind.Shop &&
@@ -40,9 +43,13 @@ internal static class PageDebugChecks
         check(AppDownloadLandingClassifier.Classify("https://game.example.test/cq", "烈焰传奇手游", "攻速版开服礼包 立即下载", true, true).Category == LandingPageCategory.GameAppDownload &&
               AppDownloadLandingClassifier.Classify("http://52wan.mygmzhe.cn/001zhe3/", "52玩手游-0.1折扣手游平台-BT手游盒子", "官方下载", true, false).Category == LandingPageCategory.GameAppDownload &&
               AppDownloadLandingClassifier.Classify("https://loan.example.test/app", "安心借钱", "最高可借20万 综合年化利率7.2% 安全下载APP", true, false).Category == LandingPageCategory.FinanceAppDownload &&
+              AppDownloadLandingClassifier.Classify("https://cdn.aabcx.cn/dingdong/landing.html?jbp_pkg=com.shengli.940&package=com.V5", "", "", false, false).Category == LandingPageCategory.GeneralAppDownload &&
               AppDownloadLandingClassifier.Classify("https://dl.example.test/tool.apk", "实用工具", "安卓版高速下载", true, true).Category == LandingPageCategory.GeneralAppDownload &&
+              AppDownloadLandingClassifier.Classify("https://chat.example.test/im", "在线客服", "您好，请问有什么可以帮您", false, false, hasChatWidget: true, listCardCount: 0).Category == LandingPageCategory.CustomerServiceChat &&
+              AppDownloadLandingClassifier.Classify("https://list.example.test/goods", "商品列表", "精选推荐", false, false, hasChatWidget: false, listCardCount: 6).Category == LandingPageCategory.ListOrFeedPage &&
+              AppDownloadLandingClassifier.Classify("https://developer.huawei.com/consumer/cn/activity/harmonyos-incentive/2026", "开发者激励计划", "活动规则", false, false).Category == LandingPageCategory.BrandActivity &&
               AppDownloadLandingClassifier.Classify("https://news.example.test/post/1", "行业资讯", "本文介绍产品结构与使用指南", false, false).Category == LandingPageCategory.GeneralContent,
-              "游戏APP、金融APP、通用APP下载页与普通内容页分类准确");
+              "游戏APP、金融APP、通用APP下载页、客服对话页、通用列表页、品牌活动页与普通内容页分类准确");
         foreach (var url in new[] { "file:///C:/test", "https://user:pass@example.test/" })
         {
             try { worker.MatchStrategy(url); throw new Exception("Invalid URL accepted"); }

@@ -41,9 +41,12 @@ namespace TaskWorker.LandingPolicy
 
             return inspection.Category switch
             {
+                LandingPageCategory.CustomerServiceChat => await CustomerServiceLandingPageStrategy.HandleChatInteractionAsync(ctx, "嵌入式客服页", token),
                 LandingPageCategory.GameAppDownload => await HandleAppDownloadPageAsync(ctx, inspection, "游戏APP落地页", LandingBrowseProfile.GameDownload, GameSafeTabSelector, "玩法/福利标签", 35, token),
                 LandingPageCategory.FinanceAppDownload => await HandleAppDownloadPageAsync(ctx, inspection, "金融APP落地页", LandingBrowseProfile.FinanceDownload, FinanceSafeOptionSelector, "额度/期数测算选项", 50, token),
                 LandingPageCategory.GeneralAppDownload => await HandleAppDownloadPageAsync(ctx, inspection, "APP下载落地页", LandingBrowseProfile.GeneralAppDownload, null, null, 0, token),
+                LandingPageCategory.ListOrFeedPage => await HandleGenericListPageAsync(ctx, token),
+                LandingPageCategory.BrandActivity => await HandleBrandActivityPageAsync(ctx, token),
                 _ => await HandleGeneralContentPageAsync(ctx, token)
             };
         }
@@ -148,6 +151,102 @@ namespace TaskWorker.LandingPolicy
             }
 
             return ctx.TriggerDownloadSign > 0 ? FlowControl.EndTask : FlowControl.Continue;
+        }
+
+        private async Task<FlowControl> HandleGenericListPageAsync(WorkerRunContext ctx, CancellationToken token)
+        {
+            var page = ctx.Page!;
+            var initialUrl = page.Url;
+
+            await LandingPageInteractionHelper.TryDismissOverlayAsync(ctx, "通用列表页", GenericOverlayCloseSelector, token);
+            if (!await ViewportLandingInteraction.BrowseAsync(ctx, "通用列表页", token, LandingBrowseProfile.GenericList))
+                return ctx.TriggerDownloadSign > 0 ? FlowControl.EndTask : FlowControl.Continue;
+
+            if (page.IsClosed || !ReferenceEquals(ctx.Page, page) || page.Url != initialUrl)
+                return ctx.TriggerDownloadSign > 0 ? FlowControl.EndTask : FlowControl.Continue;
+
+            await LandingPageInteractionHelper.TryTapSafeInPageControlAsync(
+                ctx, "通用列表页", ".tab-item, .filter-item, .category-item, .sort-item, [class*='tab'] [class*='item']",
+                "分类/筛选切换", token, chancePercent: 28);
+            if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
+            if (page.IsClosed || !ReferenceEquals(ctx.Page, page) || page.Url != initialUrl)
+                return FlowControl.Continue;
+
+            var cards = await AppDownloadLandingClassifier.FindVisibleListCardsAsync(
+                page, excludeDownload: ctx.Config.NotTriggerDownload || true, token: token);
+            try
+            {
+                if (cards.Count > 0)
+                {
+                    var pick = cards[Random.Shared.Next(cards.Count)];
+                    ctx.Operator.Log($"通用列表页: 当前视口安全列表卡片={cards.Count}，随机选择直接触屏点击");
+                    var click = await ctx.Operator.ClickAsync(pick, token);
+                    ctx.Operator.Log($"通用列表页: 列表卡片点击结果={click.Outcome}, 原因={click.Reason}");
+                    if (click.Downloaded || ctx.TriggerDownloadSign > 0)
+                        return FlowControl.EndTask;
+                    return FlowControl.Continue;
+                }
+            }
+            finally
+            {
+                foreach (var h in cards)
+                {
+                    try { await h.DisposeAsync(); } catch { }
+                }
+            }
+
+            return await HandleGeneralContentPageAsync(ctx, token);
+        }
+
+        private async Task<FlowControl> HandleBrandActivityPageAsync(WorkerRunContext ctx, CancellationToken token)
+        {
+            var page = ctx.Page!;
+            var initialUrl = page.Url;
+
+            await LandingPageInteractionHelper.TryDismissOverlayAsync(ctx, "品牌活动页", GenericOverlayCloseSelector, token);
+            if (!await ViewportLandingInteraction.BrowseAsync(ctx, "品牌活动页", token, LandingBrowseProfile.BrandActivity))
+                return ctx.TriggerDownloadSign > 0 ? FlowControl.EndTask : FlowControl.Continue;
+
+            if (page.IsClosed || !ReferenceEquals(ctx.Page, page) || page.Url != initialUrl)
+                return ctx.TriggerDownloadSign > 0 ? FlowControl.EndTask : FlowControl.Continue;
+
+            await LandingPageInteractionHelper.TryTapSafeInPageControlAsync(
+                ctx, "品牌活动页", ".tab-item, .nav-tab, [role='tab'], [class*='tab'] [class*='item']",
+                "活动说明/楼层切换", token, chancePercent: 40);
+            if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
+
+            // 品牌/官方活动页以深度阅读为主，仅 35% 概率在视口内点击安全内容链接
+            if (Random.Shared.Next(100) >= 35)
+            {
+                ctx.Operator.Log("品牌活动页: 本次保持在活动页内深度阅读");
+                return FlowControl.Continue;
+            }
+
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+            budget.CancelAfter(4500);
+            var handles = await CenterClickableFinder.FindCandidatesAsync(
+                page, cancellationToken: budget.Token, excludeDownloadLinks: true);
+            try
+            {
+                if (handles.Count > 0)
+                {
+                    var pick = handles[Random.Shared.Next(handles.Count)];
+                    var click = await ctx.Operator.ClickAsync(pick, token);
+                    ctx.Operator.Log($"品牌活动页: 视口安全链接点击结果={click.Outcome}, 原因={click.Reason}");
+                    if (click.Downloaded || ctx.TriggerDownloadSign > 0)
+                        return FlowControl.EndTask;
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            finally
+            {
+                foreach (var h in handles)
+                {
+                    try { await h.DisposeAsync(); } catch { }
+                }
+            }
+
+            return FlowControl.Continue;
         }
 
         private async Task<FlowControl> HandleGeneralContentPageAsync(WorkerRunContext ctx, CancellationToken token)

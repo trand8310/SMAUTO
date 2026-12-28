@@ -100,7 +100,9 @@ namespace TaskWorker.LandingPolicy
         internal async Task HandleAsync(WorkerRunContext ctx, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            if (!ctx.Page!.Url.Contains("1688.com"))
+            if (!Uri.TryCreate(ctx.Page?.Url, UriKind.Absolute, out var uri)
+                || !(uri.Host.Equals("1688.com", StringComparison.OrdinalIgnoreCase)
+                    || uri.Host.EndsWith(".1688.com", StringComparison.OrdinalIgnoreCase)))
                 return;
 
             try

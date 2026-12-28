@@ -201,6 +201,38 @@ internal static class MovementBrowserChecks
             check(finInspect.Category == TaskWorker.LandingPolicy.LandingPageCategory.FinanceAppDownload && finCtaId == "dl-fin",
                 "金融APP下载落地页识别为FinanceAppDownload，精准定位安全下载APP并避开验证码按钮");
 
+            // 验证嵌入式在线客服页识别为 CustomerServiceChat
+            await LoadFixture("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>专属顾问在线咨询</title>
+                <style>body{margin:0;padding:12px}.bar{position:fixed;bottom:10px;left:10px;right:10px;display:flex;gap:8px}textarea{flex:1;height:40px}button{width:70px;height:40px}</style>
+                <div>您好，请问有什么可以帮您？</div>
+                <div class="bar"><textarea placeholder="请输入咨询内容"></textarea><button>发送</button></div>
+                """);
+            var chatInspect = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.InspectPageAsync(page, CancellationToken.None);
+            check(chatInspect.Category == TaskWorker.LandingPolicy.LandingPageCategory.CustomerServiceChat,
+                "嵌入式在线客服页准确识别为CustomerServiceChat");
+
+            // 验证通用列表页识别为 ListOrFeedPage 并排除页眉/页脚协议卡片
+            await LoadFixture("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>招商产品目录</title>
+                <style>body{margin:0;padding:12px}li a{display:block;width:300px;height:52px;margin:8px 0;background:#eef}footer a{display:block;width:300px;height:40px}</style>
+                <ul>
+                  <li><a id="c1" href="https://example.test/p/1">全自动灌装机厂家直供</a></li>
+                  <li><a id="c2" href="https://example.test/p/2">不锈钢反应釜定制批发</a></li>
+                  <li><a id="c3" href="https://example.test/p/3">智能仓储货架方案报价</a></li>
+                  <li><a id="c4" href="https://example.test/p/4">工业冷水机节能型新款</a></li>
+                </ul>
+                <footer><a id="legal" href="https://terms.alicdn.com/legal-agreement/terms/1.html">平台服务协议</a></footer>
+                """);
+            var listInspect = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.InspectPageAsync(page, CancellationToken.None);
+            var listCards = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.FindVisibleListCardsAsync(page, excludeDownload: true, CancellationToken.None);
+            var cardIds = new List<string>();
+            foreach (var h in listCards) { cardIds.Add(await h.GetAttributeAsync("id") ?? ""); await h.DisposeAsync(); }
+            check(listInspect.Category == TaskWorker.LandingPolicy.LandingPageCategory.ListOrFeedPage && cardIds.Count == 4 && !cardIds.Contains("legal"),
+                "通用列表页准确识别为ListOrFeedPage并精准筛选视口商品卡片、排除页脚协议");
+
             var entryLogs = new System.Collections.Concurrent.ConcurrentQueue<string>();
             await using var entryContext = await browser.NewContextAsync(new() { AcceptDownloads = true });
             var entryPage = await entryContext.NewPageAsync();

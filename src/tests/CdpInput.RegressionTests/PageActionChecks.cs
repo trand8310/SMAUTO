@@ -264,6 +264,17 @@ internal static class PageActionChecks
         entryResult = await EntryPageNavigator.NavigateAsync(entryPage, "https://example.test/search", 5000, default, _ => { });
         check(!entryResult.Opened && entryAttempts == 2 && entryResult.FailureKind == QTP.Common.BrowserStopKind.OperationTimedOut,
             "反复入口超时只重试一次并返回明确超时结果");
+        entryAttempts = 0;
+        entryState.Navigate = () => ++entryAttempts == 1
+            ? Task.FromException<IResponse?>(new PlaywrightException("Page.GotoAsync: net::ERR_TIMED_OUT at https://example.test/search"))
+            : Task.FromResult<IResponse?>(null);
+        entryResult = await EntryPageNavigator.NavigateAsync(entryPage, "https://example.test/search", 5000, default, _ => { });
+        check(entryResult.Opened && entryAttempts == 2, "首次入口 ERR_TIMED_OUT 在同一浏览器重试一次后可恢复");
+        entryAttempts = 0;
+        entryState.Navigate = () => { entryAttempts++; return Task.FromException<IResponse?>(new PlaywrightException("Page.GotoAsync: net::ERR_TIMED_OUT at https://example.test/search")); };
+        entryResult = await EntryPageNavigator.NavigateAsync(entryPage, "https://example.test/search", 5000, default, _ => { });
+        check(!entryResult.Opened && entryAttempts == 2 && entryResult.FailureKind == QTP.Common.BrowserStopKind.OperationTimedOut,
+            "反复入口 ERR_TIMED_OUT 最多重试一次并归类为 OperationTimedOut");
         var partialFrame = ActionStub.Create<IFrame>();
         var partialRequest = ActionStub.Create<IRequest>();
         ActionStub.Of(partialRequest).Frame = partialFrame;

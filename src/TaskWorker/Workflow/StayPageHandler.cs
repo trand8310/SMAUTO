@@ -29,6 +29,7 @@ namespace TaskWorker.Workflow
                 await ctx.Operator.OptionalAsync("1688 detail", () => ali.HandleAsync(ctx, token), token);
                 await ctx.Operator.OptionalAsync("Qianhu detail", () => qianhu.HandleAsync(ctx, token), token);
                 await ctx.Operator.OptionalAsync("Louisvuitton detail", () => louis.HandleAsync(ctx, token), token);
+                await ctx.Operator.OptionalAsync("Second-hop landing", () => HandleSecondHopDestinationAsync(ctx, token), token);
             }
 
             if (ctx.TriggerDownloadSign > 0)
@@ -106,6 +107,70 @@ namespace TaskWorker.Workflow
                 return (1600, 2900);
             return (1700, 2800);
         }
+        private static async Task HandleSecondHopDestinationAsync(WorkerRunContext ctx, CancellationToken token)
+        {
+            var page = ctx.Page;
+            if (page == null || page.IsClosed || ctx.TriggerDownloadSign > 0) return;
+            var url = page.Url;
+            if (LandingPageInteractionHelper.IsAuthOrChallengeUrl(url)) return;
+
+            // 1) 二跳落到独立客服对话页（商桥/爱番番/53KF/快商通/美洽等）或嵌入式客服页
+            if (CustomerServiceLandingPageStrategy.IsKnownCustomerServiceUrl(url))
+            {
+                await CustomerServiceLandingPageStrategy.HandleChatInteractionAsync(ctx, "二跳客服页", token);
+                return;
+            }
+
+            // 2) 二跳落到百度爱采购商品详情页 (/m/aitf/land)
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                && string.Equals(uri.Host, "b2b.baidu.com", StringComparison.OrdinalIgnoreCase)
+                && BaiduB2BLandingPageStrategy.ClassifyUrl(url) == BaiduB2BLandingPageStrategy.B2BPageKind.ProductDetail)
+            {
+                await LandingPageInteractionHelper.TryDismissOverlayAsync(
+                    ctx, "爱采购二跳详情", ".download-close, .modal-close, .close-icon, [class*='close']", token, budgetMs: 2200);
+                await LandingPageInteractionHelper.TryTapSafeInPageControlAsync(
+                    ctx, "爱采购二跳详情", ".detail-tab-item, .nav-tab-item, [class*='tab-item']", "参数/详情查看", token, chancePercent: 35);
+                return;
+            }
+
+            // 3) 二跳落到第三方营销页（如 jbp_pkg/package APP下载落地页或嵌入客服页）：做一次轻检测并按需交互
+            if (Uri.TryCreate(url, UriKind.Absolute, out var otherUri)
+                && !otherUri.Host.EndsWith("1688.com", StringComparison.OrdinalIgnoreCase)
+                && !otherUri.Host.EndsWith("taobao.com", StringComparison.OrdinalIgnoreCase)
+                && !otherUri.Host.EndsWith("tmall.com", StringComparison.OrdinalIgnoreCase)
+                && !otherUri.Host.EndsWith("jd.com", StringComparison.OrdinalIgnoreCase))
+            {
+                var inspect = await AppDownloadLandingClassifier.InspectPageAsync(page, token);
+                if (inspect.Category == LandingPageCategory.CustomerServiceChat)
+                {
+                    await CustomerServiceLandingPageStrategy.HandleChatInteractionAsync(ctx, "二跳嵌入客服页", token);
+                }
+                else if (inspect.Category is LandingPageCategory.GameAppDownload or LandingPageCategory.FinanceAppDownload or LandingPageCategory.GeneralAppDownload)
+                {
+                    ctx.Operator.Log($"二跳落地页识别为 {inspect.Category} ({inspect.Reason}), NotTriggerDownload={ctx.Config.NotTriggerDownload}");
+                    if (!ctx.Config.NotTriggerDownload && Random.Shared.Next(100) < 60)
+                    {
+                        var readBeforeTap = TimeSpan.FromMilliseconds(Random.Shared.Next(1400, 2600));
+                        await Task.Delay(readBeforeTap, token);
+                        ctx.human.Session.RecordObserve(readBeforeTap);
+                        var cta = await AppDownloadLandingClassifier.FindVisibleDownloadCtaAsync(page, inspect.Category, token);
+                        if (cta != null)
+                        {
+                            try
+                            {
+                                var click = await ctx.Operator.ClickAsync(cta, token);
+                                ctx.Operator.Log($"二跳下载落地页: 主按钮点击结果={click.Outcome}, 原因={click.Reason}");
+                            }
+                            finally
+                            {
+                                try { await cta.DisposeAsync(); } catch { }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         private async Task TryHandleAllAsync(WorkerRunContext ctx, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

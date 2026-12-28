@@ -21,6 +21,7 @@ namespace TaskWorker.LandingPolicy
             new BaiduSJHLandingPageStrategy(),
             new TaobaoLandingPageStrategy(),
             new JdLandingPageStrategy(),
+            new CustomerServiceLandingPageStrategy(),
             new DefaultLandingPageStrategy()
         ]);
 

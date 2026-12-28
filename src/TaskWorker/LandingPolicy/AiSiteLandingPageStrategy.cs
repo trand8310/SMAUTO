@@ -63,31 +63,48 @@ namespace TaskWorker.LandingPolicy
                 }
             }
 
-            await ctx.Operator.BrowseAsync(5, 8, token);
+            await ViewportLandingInteraction.BrowseAsync(ctx, "AI站点", token, LandingBrowseProfile.GenericList);
+            if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
             if (page.IsClosed || !ReferenceEquals(ctx.ActivePage, binding)) return FlowControl.Continue;
+
             var offerItems = page.Locator(".ad-card-title,.ad-card-image,.ad-card-conv-btn");
-            if (await offerItems.CountAsync() > 0)
+            var safeOfferIndices = await ViewportLandingInteraction.GetSafeVisibleCandidateIndicesAsync(
+                offerItems, excludeDownload: ctx.Config.NotTriggerDownload, excludeLoginAndAppWake: true, token: token);
+            if (safeOfferIndices.Length > 0)
             {
-                int count = await offerItems.CountAsync();
-                var offer = offerItems.Nth(CommonHelper.RandomRange(0, count));
-
-                var movement = await ctx.Operator.MoveToAsync(offer, 10, token);
-                if (!movement.Ready)
-                {
-                    ctx.Operator.Log($"AI站点: 课程目标未就绪，跳过点击: {movement.Status}, {movement.Reason}");
-                    return FlowControl.Continue;
-                }
-
-                await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
+                var pickIdx = safeOfferIndices[Random.Shared.Next(safeOfferIndices.Length)];
+                await Task.Delay(CommonHelper.RandomRange(700, 1300), token);
                 if (page.IsClosed || !ReferenceEquals(ctx.ActivePage, binding)) return FlowControl.Continue;
-                var click = await ctx.Operator.ClickAsync(offer, token);
-
+                var click = await ctx.Operator.ClickAsync(offerItems.Nth(pickIdx), token);
+                ctx.Operator.Log($"AI站点: 课程卡片[{pickIdx}]点击结果={click.Outcome}, 原因={click.Reason}");
+                if (click.Downloaded || ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
                 return FlowControl.Continue;
             }
 
-            var jsClick = await ctx.Operator.TryRandomLinkClickAsync("a[href]:visible", token);
-            if (!jsClick.Attempted && !jsClick.Succeeded)
-                await ctx.Operator.TryRandomLinkClickAsync("a,img", token);
+            // 维建站还可能承载客服咨询页、金融/应用页或一般列表页，按实际内容安全分流
+            var inspection = await AppDownloadLandingClassifier.InspectPageAsync(page, token);
+            if (inspection.Category == LandingPageCategory.CustomerServiceChat)
+                return await CustomerServiceLandingPageStrategy.HandleChatInteractionAsync(ctx, "AI站点客服", token);
+
+            var handles = await CenterClickableFinder.FindCandidatesAsync(
+                page, cancellationToken: token, excludeDownloadLinks: ctx.Config.NotTriggerDownload || true);
+            try
+            {
+                if (handles.Count > 0)
+                {
+                    var pick = handles[Random.Shared.Next(handles.Count)];
+                    var click = await ctx.Operator.ClickAsync(pick, token);
+                    ctx.Operator.Log($"AI站点: 安全中心候选点击结果={click.Outcome}, 原因={click.Reason}");
+                    if (click.Downloaded || ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
+                }
+            }
+            finally
+            {
+                foreach (var h in handles)
+                {
+                    try { await h.DisposeAsync(); } catch { }
+                }
+            }
 
             return FlowControl.Continue;
         }

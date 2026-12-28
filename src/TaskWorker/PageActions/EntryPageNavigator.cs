@@ -135,7 +135,7 @@ public static class EntryPageNavigator
                         return becameDownload
                             ? new(false, true, "Entry navigation repeatedly became a download; no page visit completed")
                             : new(false, false, $"Entry navigation failed after bounded retry: {ex.Message}",
-                                FailureKind: IsTimeout(ex) ? QTP.Common.BrowserStopKind.OperationTimedOut : QTP.Common.BrowserStopKind.ExecutionFailed);
+                                FailureKind: IsTimeoutFailure(ex) ? QTP.Common.BrowserStopKind.OperationTimedOut : QTP.Common.BrowserStopKind.ExecutionFailed);
                     attemptEndMs = Elapsed();
                     await Task.Delay(Random.Shared.Next(800, 1401), token);
                 }
@@ -289,8 +289,14 @@ public static class EntryPageNavigator
         catch (TimeoutException) { return false; }
         catch (PlaywrightException) { return false; }
     }
+    private static bool IsTimeoutFailure(Exception ex) => IsTimeout(ex) ||
+        (ex is PlaywrightException &&
+         (ex.Message.Contains("ERR_TIMED_OUT", StringComparison.Ordinal) ||
+          ex.Message.Contains("ERR_CONNECTION_TIMED_OUT", StringComparison.Ordinal)));
+
     private static bool IsTransient(Exception ex) => IsTimeout(ex) || ex is PlaywrightException &&
         (ex.Message.Contains("ERR_CONNECTION_RESET", StringComparison.Ordinal) ||
          ex.Message.Contains("ERR_EMPTY_RESPONSE", StringComparison.Ordinal) ||
-         ex.Message.Contains("ERR_CONNECTION_TIMED_OUT", StringComparison.Ordinal));
+         ex.Message.Contains("ERR_CONNECTION_TIMED_OUT", StringComparison.Ordinal) ||
+         ex.Message.Contains("ERR_TIMED_OUT", StringComparison.Ordinal));
 }
