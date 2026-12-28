@@ -2,13 +2,18 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.Playwright;
 using HumanTouchP3.Input;
-using QTP.Plugins;
-using SMAd.Models;
+using TaskWorker;
+using TaskWorker.Models;
 using QTP.Common.Infrastructure;
 using QTP.Common;
 using QTP.Common.Models;
 
 int checks = 0;
+if (args.Contains("--debug-page-fixtures"))
+{
+    await PageDebugChecks.RunBrowserAsync(args[0]);
+    return;
+}
 if (args.Contains("--full-page-flow") || args.Contains("--live-entry-flow"))
 {
     await FullPageFlowDiagnostics.RunAsync(args);
@@ -21,7 +26,8 @@ if (args.Contains("--startup-diagnostic"))
 }
 void Check(bool ok, string name) { if (!ok) throw new Exception(name); Console.WriteLine($"PASS {name}"); Interlocked.Increment(ref checks); }
 {
-    var classify = typeof(SMAd.LandingPolicy.BaiduSJHLandingPageStrategy).GetMethod("ClassifyTitle", BindingFlags.Static | BindingFlags.NonPublic)!;
+    await PageDebugChecks.RunAsync(Check);
+    var classify = typeof(TaskWorker.LandingPolicy.BaiduSJHLandingPageStrategy).GetMethod("ClassifyTitle", BindingFlags.Static | BindingFlags.NonPublic)!;
     string Kind(string title) => classify.Invoke(null, new object[] { title })!.ToString()!;
     Check(Kind(" 百度健康季 ") == "HealthSeason" && Kind("百度健康季助手") == "Assistant" &&
         Kind("咨询助手") == "Assistant" && Kind("其他页面") == "Other" && Kind("") == "Other",
@@ -69,10 +75,10 @@ await Throws<InvalidOperationException>(() => CdpTouchRuntime.InitializeAsync(ot
     var dragHuman = new HumanTouchOperator();
     using (await HumanInputCoordinator.AcquireAsync(dragHuman.Session, CancellationToken.None))
     using (var cancelDrag = new CancellationTokenSource(50))
-        await Throws<OperationCanceledException>(() => SMAd.TouchDragHelper.DragSliderAsync(
+        await Throws<OperationCanceledException>(() => TaskWorker.TouchDragHelper.DragSliderAsync(
             page, cdp, "#handle", "#track", dragHuman, cancelDrag.Token), "滑块拖动排队可取消且不绕过会话输入锁");
     dragHuman.Engine.IsActivePage = _ => false;
-    Check(!await SMAd.TouchDragHelper.DragSliderAsync(page, cdp, "#handle", "#track", dragHuman), "页面绑定变化时拒绝滑块触摸");
+    Check(!await TaskWorker.TouchDragHelper.DragSliderAsync(page, cdp, "#handle", "#track", dragHuman), "页面绑定变化时拒绝滑块触摸");
     Check(sent.TouchTypes.Count == 0, "取消或失效页面未派发滑块触摸");
 }
 
@@ -264,8 +270,8 @@ await using (var manager = new CDPSessionManager(downloadContext))
 using (var cancellation = new CancellationTokenSource())
 {
     var ctx = new WorkerRunContext(new() { LinkedCts = cancellation, MaxTouchPoints = 5, Sw = 400, Sh = 800, DeviceScale = 1, Os = 1 }) { CdpManager = manager };
-    var worker = new SMAdTask(null!, null!, null!, null!, null!, new AppSettings());
-    var init = typeof(SMAdTask).GetMethod("InitPageAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var worker = new TaskWorkerService(null!, null!, null!, null!, null!, new AppSettings());
+    var init = typeof(TaskWorkerService).GetMethod("InitPageAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
     Task Init() => (Task)init.Invoke(worker, new object[] { ctx, downloadPage, cancellation.Token })!;
     await Task.WhenAll(Init(), Init(), Init());
     Check(Stub.Of(downloadPage).SubscriberCount("Download") == 1, "页面重复初始化只注册一个下载监听");

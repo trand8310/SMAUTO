@@ -1,15 +1,15 @@
 using System.Reflection;
 using Microsoft.Playwright;
-using SMAd.Models;
-using SMAd.PageActions;
-using SMAd.LandingPolicy;
+using TaskWorker.Models;
+using TaskWorker.PageActions;
+using TaskWorker.LandingPolicy;
 using HumanTouchP3.Input;
 
 internal static class PageActionChecks
 {
     public static async Task Run(Action<bool, string> check)
     {
-        var worker = new QTP.Plugins.SMAdTask(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
+        var worker = new TaskWorker.TaskWorkerService(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
         var empty = new WorkerRunContext(new() { LinkedCts = new(), TotalPV = 0 });
         empty.AdHit = true;
         empty.EntryAdObserved = true;
@@ -28,10 +28,10 @@ internal static class PageActionChecks
             try { await Race(stalledProbe.Task, pendingEntryNavigation.Task, canceled.Token); throw new Exception("Cancellation was swallowed"); }
             catch (OperationCanceledException) { check(true, "广告探测竞争保留任务取消"); }
         }
-        var mainFlow = typeof(QTP.Plugins.SMAdTask).GetMethod("RunMainFlowAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var mainFlow = typeof(TaskWorker.TaskWorkerService).GetMethod("RunMainFlowAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var completed = await (Task<bool>)mainFlow.Invoke(worker, new object[] { empty, CancellationToken.None })!;
         check(!completed && empty.LastFailureReason != null, "未执行任何页面轮次不能返回任务成功");
-        var complete = typeof(QTP.Plugins.SMAdTask).GetMethod("CompleteSuccess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var complete = typeof(TaskWorker.TaskWorkerService).GetMethod("CompleteSuccess", BindingFlags.Instance | BindingFlags.NonPublic)!;
         check(!(bool)complete.Invoke(worker, new object[] { empty })!, "所有成功出口都要求实际完成页面结果");
         var page = ActionStub.Create<IPage>();
         var state = ActionStub.Of(page);
@@ -188,7 +188,7 @@ internal static class PageActionChecks
         catch (TimeoutException) { disconnectPropagated = true; }
         check(disconnectPropagated, "浏览器断开时不将超时视为可恢复");
         recoveryCtx.Browser = null;
-        var countMethod = typeof(SMAd.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("TryCountAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var countMethod = typeof(TaskWorker.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("TryCountAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         var imageLocator = ActionStub.Create<ILocator>();
         var imageState = ActionStub.Of(imageLocator);
         var countLogs = new List<string>();
@@ -222,7 +222,7 @@ internal static class PageActionChecks
         recoveryCtx.ClickRequested = true;
         recoveryCtx.CurrentVisitReady = true;
         state.EvaluateError = new OperationCanceledException("Local swipe deadline");
-        var stayMethod = typeof(QTP.Plugins.SMAdTask).GetMethod("ExecuteTaskSleepPhaseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var stayMethod = typeof(TaskWorker.TaskWorkerService).GetMethod("ExecuteTaskSleepPhaseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var stayClock = System.Diagnostics.Stopwatch.StartNew();
         var stayResult = await (Task<FlowControl>)stayMethod.Invoke(worker, new object[] { recoveryCtx, CancellationToken.None })!;
         state.EvaluateError = null;
@@ -239,7 +239,7 @@ internal static class PageActionChecks
         recoveryCtx.PageTriggerClick = true;
         recoveryCtx.CompleteCurrentVisit();
         recoveryCtx.ResetPerPvState();
-        var buildResult = typeof(QTP.Plugins.SMAdTask).GetMethod("BuildWorkerResult", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var buildResult = typeof(TaskWorker.TaskWorkerService).GetMethod("BuildWorkerResult", BindingFlags.Static | BindingFlags.NonPublic)!;
         var visitResult = (QTP.Common.Models.WorkerExecutionResult)buildResult.Invoke(null, new object?[] { recoveryCtx, true, false, null })!;
         check(visitResult.CompletedPvs == 2 && visitResult.CompletedClickPvs == 1 && visitResult.PageTriggerClick && visitResult.ClickRequested,
             "执行结果分别保留访问数、点击访问数和请求状态，跨PV不丢失已完成点击");

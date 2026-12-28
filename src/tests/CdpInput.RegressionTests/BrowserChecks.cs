@@ -4,8 +4,8 @@ using HumanTouchP3.Input;
 using QTP.Common;
 using QTP.Common.Models;
 using QTP.Common.Infrastructure;
-using QTP.Plugins;
-using SMAd.Models;
+using TaskWorker;
+using TaskWorker.Models;
 
 internal static class BrowserChecks
 {
@@ -35,8 +35,8 @@ internal static class BrowserChecks
         using var cancel = new CancellationTokenSource();
         var ctx = new WorkerRunContext(new() { LinkedCts = cancel, MaxTouchPoints = 5, Sw = 400, Sh = 800, DeviceScale = 1, Os = 1 })
             { Context = context, CdpManager = sessions };
-        var task = new SMAdTask(null!, null!, processes, null!, null!, new AppSettings());
-        var initialize = typeof(SMAdTask).GetMethod("InitPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var task = new TaskWorkerService(null!, null!, processes, null!, null!, new AppSettings());
+        var initialize = typeof(TaskWorkerService).GetMethod("InitPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
         Task Init() => (Task)initialize.Invoke(task, new object[] { ctx, page, cancel.Token })!;
         await Task.WhenAll(Init(), Init(), Init());
         ctx.SetActivePage(page, cdp);

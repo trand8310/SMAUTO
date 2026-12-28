@@ -15,16 +15,16 @@
 
 | 路径 | 职责与修改边界 |
 | --- | --- |
-| `MainClient` | Windows WinForms 客户端，任务调度、并发控制、代理准备、配置与结果处理。通过项目引用和 `SmAdExecutor` 执行 SMAd，每次执行创建独立任务对象。 |
-| `Plugins/SMAd` | 页面访问主流程、页面生命周期、站点策略、页面动作与执行结果。主要入口是 `SMAdTask`。 |
+| `MainClient` | Windows WinForms 客户端，任务调度、并发控制、代理准备、配置与结果处理。通过项目引用和 `TaskWorkerExecutor` 执行 TaskWorker，每次执行创建独立任务对象。主界面不再提供任务 DLL 选择，旧配置中的 QTPName 会被忽略。 |
+| `TaskWorker` | 页面访问主流程、页面生命周期、站点策略、页面动作与执行结果。主要入口是 `TaskWorkerService`。任务流程在 Workflow/VisitWorkflow，浏览器与事件在 Browser，站点注册在 LandingPageStrategyDispatcher.CreateDefault。 |
 | `Libraries/QTP.Common` | 浏览器运行时、Chromium 进程、Playwright 驱动、资源回收、公共结果模型及代理检测。 |
-| `Libraries/HumanTouchP3` | SMAd 使用的独立触屏实现，程序集为 `HumanTouchP3`，API 命名空间为 `HumanTouchP3` 和 `HumanTouchP3.Input`。 |
+| `Libraries/HumanTouchP3` | TaskWorker 使用的独立触屏实现，程序集为 `HumanTouchP3`，API 命名空间为 `HumanTouchP3` 和 `HumanTouchP3.Input`。 |
 | `Libraries/HumanTouchP2_Enhancedv3` | P3 的历史源码基础，旧接口保留供迁移参考。 |
 | `Libraries/HumanTouchP2_Enhanced`、`Libraries/HumanTouchP2` | 历史版本与迁移参考；新增强化功能放在 P3，不默认同步修改旧版本。 |
 | `tests` | 回归与真实浏览器测试。根据改动选择对应项目。 |
 | `docs` | 架构决策、行为说明、故障诊断及验证记录。 |
 
-公共库与 SMAd 使用 .NET 8；MainClient 使用 `net8.0-windows`、WinForms 和 COM 引用。项目使用 Patchright，代码中的 API 仍采用 `Microsoft.Playwright` 命名空间，不擅自替换依赖或升级包。
+公共库与 TaskWorker 使用 .NET 8；MainClient 使用 `net8.0-windows`、WinForms 和 COM 引用。项目使用 Patchright，代码中的 API 仍采用 `Microsoft.Playwright` 命名空间，不擅自替换依赖或升级包。
 
 ## 浏览器、对象所有权与并发
 
@@ -45,7 +45,8 @@
 
 ## 页面操作与触屏规则
 
-- 业务触屏操作优先走 P3、`SmAdTouch` 和现有 `PageActionExecutor`，不绕过协调器随意发送输入。
+- 新站点策略通过 ctx.Operator 使用当前页面与输入会话。每轮访问更换 VisitContext，跨轮命中和统计保留在 WorkerRunContext。页面调试与正式任务隔离，本地场景在导航前拦截请求，禁止连接正式统计。详见 docs/TaskWorker-页面操作与调试.md。
+- 业务触屏操作优先走 P3、`WorkerTouch` 和现有 `PageActionExecutor`，不绕过协调器随意发送输入。
 - JavaScript 可用于只读的定位、命中测试、遮挡检查和滚动状态采样；不以 `element.click()`、直接修改滚动位置等方式替代要求的原生触屏动作。
 - 定位不等于可点击。检查元素连接状态、尺寸、可见区域、滚动容器裁剪、遮挡和稳定性；坐标必须与实际输入所用主视口一致，注意 iframe 坐标。
 - 移动到目标后检查操作结果；未到位不能继续假定点击成功。目标失效时重新定位应有明确预算。
@@ -89,7 +90,7 @@
 
 - MainClient 仅为 Android/iOS 手机任务选择设备；设备筛选使用实际配置计算得到的 CSS 屏幕，要求竖屏、宽度 240–600 CSS 像素且高宽比至少 1.3，并排除明确的平板标识。无效或非手机设备记录脱敏原始设备数据后有界尝试下一个，不能伪造屏幕尺寸。CPU 缺失或非正数使用 8，存储缺失或非正数使用 128 GiB，内存不可用使用 8 GiB；校验及默认值须在设备数据使用前完成。
 
-- 当前方案由定制 Chromium 在原生层处理屏幕、可用屏幕、DPR、视口和移动布局。生产 SMAd 不重新引入 `Emulation.setDeviceMetricsOverride`。
+- 当前方案由定制 Chromium 在原生层处理屏幕、可用屏幕、DPR、视口和移动布局。生产 TaskWorker 不重新引入 `Emulation.setDeviceMetricsOverride`。
 - 不增加 JavaScript Screen/Window 属性覆盖或尺寸回退。只读检测和记录实际值可以保留。
 - 区分物理像素、CSS 像素、Windows DIP、外窗尺寸、内容视口和可用屏幕。外窗尺寸应围绕目标内容视口推导，不能把它们当作同一个值。
 - 启动参数分别使用配置的窗口尺寸和可用屏幕尺寸；通过 `--force-device-scale-factor=1` 隔离宿主显示缩放，手机 DPR 由定制内核的 `--device-pixel-ratio` 设置，仍须按实际内核验证。

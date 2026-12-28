@@ -5,8 +5,8 @@ internal static class V3Checks
     public static void Run(Action<bool, string> check)
     {
         check(typeof(HumanTouchEngine).Assembly.GetName().Name == "HumanTouchP3", "业务与测试实际使用 P3 程序集");
-        check(typeof(SMAd.Models.WorkerRunContext).GetProperty("human")!.PropertyType.Assembly.GetName().Name == "HumanTouchP3",
-            "SMAd 页面触屏会话来自 P3 程序集");
+        check(typeof(TaskWorker.Models.WorkerRunContext).GetProperty("human")!.PropertyType.Assembly.GetName().Name == "HumanTouchP3",
+            "TaskWorker 页面触屏会话来自 P3 程序集");
         var behavior = new HumanBehaviorModel();
         var generalSession = new HumanTouchSession(new HumanUserProfile(), null, 519);
         var detailSession = new HumanTouchSession(new HumanUserProfile(), null, 519);

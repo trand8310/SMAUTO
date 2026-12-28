@@ -54,7 +54,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Libraries\HumanTouchP3\HumanTouchP3.csproj" />
 		<ProjectReference Include="..\Libraries\QTP.Common\QTP.Common.csproj" />
-		<ProjectReference Include="..\Plugins\SMAd\SMAd.csproj" />
+		<ProjectReference Include="..\TaskWorker\TaskWorker.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

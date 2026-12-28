@@ -7,8 +7,8 @@ using System.Text.Json;
 using Microsoft.Playwright;
 using Newtonsoft.Json.Linq;
 using QTP.Common;
-using SMAd.DeviceEmulation;
-using SMAd.Models;
+using TaskWorker.DeviceEmulation;
+using TaskWorker.Models;
 
 int checks = 0;
 void Check(bool ok, string name) { if (!ok) throw new Exception(name); checks++; Console.WriteLine("PASS " + name); }
@@ -26,12 +26,12 @@ try { DeviceDisplayProfile.From(Config("{dev:{viewportHeight:0}}")); throw new E
 catch (ArgumentOutOfRangeException) { Check(true, "非法视口尺寸在启动前拒绝"); }
 using (var cancel = new CancellationTokenSource())
 {
-    var worker = new QTP.Plugins.SMAdTask(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
-    var build = typeof(QTP.Plugins.SMAdTask).GetMethod("BuildTaskConfig", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var worker = new TaskWorker.TaskWorkerService(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
+    var build = typeof(TaskWorker.TaskWorkerService).GetMethod("BuildTaskConfig", BindingFlags.Instance | BindingFlags.NonPublic)!;
     var input = JObject.Parse("{os:1,kernelVersion:'135.0.7049.111',cacheName:'display-test',task:{id:1,url:'about:blank'},dev:{sw:1080,sh:2400,ua:'Android Chrome Mobile',make:'Huawei',model:'CTR-L91',ratio:2.44375}}");
     var config = (TaskConfig)build.Invoke(worker, new object[] { "display-test", input, cancel })!;
-    var expectedSeed = SMAd.PlaywrightHumanInput.StableSeed.CreateWithNetwork(input);
-    var expectedMatched = SMAd.AndroidViewportMatcher.Match(1080, 2400, "Huawei", "CTR-L91", expectedSeed);
+    var expectedSeed = TaskWorker.PlaywrightHumanInput.StableSeed.CreateWithNetwork(input);
+    var expectedMatched = TaskWorker.AndroidViewportMatcher.Match(1080, 2400, "Huawei", "CTR-L91", expectedSeed);
     Check(config.DeviceScale == expectedMatched.DeviceScaleFactor && config.Sw == expectedMatched.CssWidth && config.Sh == expectedMatched.CssHeight &&
         Math.Abs(config.DeviceScale - 2.44375f) > 0.05f, "忽略接口 dev.ratio，使用 AndroidViewportMatcher 计算的市场合理 DPR");
     input["dev"]!["dpr"] = 3;
@@ -42,7 +42,7 @@ using (var cancel = new CancellationTokenSource())
     config = (TaskConfig)build.Invoke(worker, new object[] { "display-test", input, cancel })!;
     Check(config.Sw == 400 && config.Sh == 900, "明确 CSS 屏幕尺寸优先于自动匹配");
     config.DisplayProfile = explicitProfile;
-    var buildArgs = typeof(QTP.Plugins.SMAdTask).GetMethod("BuildChromiumArgs", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    var buildArgs = typeof(TaskWorker.TaskWorkerService).GetMethod("BuildChromiumArgs", BindingFlags.Instance | BindingFlags.NonPublic)!;
     var parameters = new object?[] { config, null };
     var switches = (List<string>)buildArgs.Invoke(worker, parameters)!;
     Check(switches.Contains("--screen-avail-size=412,867") &&
@@ -115,8 +115,8 @@ using (var cancel = new CancellationTokenSource())
     double morningDischargeSum = 0; int morningDischargeCount = 0;
     for (int seed = 1000; seed < 1100; seed++)
     {
-        var mBat = SMAd.MobileEnvironmentProfile.BuildBatteryArgument(seed, "Asia/Shanghai", morningUtc)["--battery=".Length..].Split(',');
-        var nBat = SMAd.MobileEnvironmentProfile.BuildBatteryArgument(seed, "Asia/Shanghai", nightUtc)["--battery=".Length..].Split(',');
+        var mBat = TaskWorker.MobileEnvironmentProfile.BuildBatteryArgument(seed, "Asia/Shanghai", morningUtc)["--battery=".Length..].Split(',');
+        var nBat = TaskWorker.MobileEnvironmentProfile.BuildBatteryArgument(seed, "Asia/Shanghai", nightUtc)["--battery=".Length..].Split(',');
         double mLvl = double.Parse(mBat[3], CultureInfo.InvariantCulture);
         if (mBat[0] == "1") morningCharge++;
         else { morningDischargeSum += mLvl; morningDischargeCount++; }
@@ -128,10 +128,10 @@ using (var cancel = new CancellationTokenSource())
     // 验证运营商名称映射（电信/联通/移动 -> --carrier）
     Check(firstRun.Contains("--carrier=\"中国电信\"") && otherIpRun.Contains("--carrier=\"中国联通\""),
         "IP 运营商自动映射为顶部状态栏 --carrier（中国电信 / 中国联通）");
-    Check(SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'中国移动'}"), "Asia/Shanghai") == "中国移动" &&
-        SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'China Mobile Communications'}"), "Asia/Shanghai") == "中国移动" &&
-        SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'联通'}"), "Asia/Shanghai") == "中国联通" &&
-        SMAd.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'电信'}"), "Asia/Shanghai") == "中国电信",
+    Check(TaskWorker.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'中国移动'}"), "Asia/Shanghai") == "中国移动" &&
+        TaskWorker.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'China Mobile Communications'}"), "Asia/Shanghai") == "中国移动" &&
+        TaskWorker.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'联通'}"), "Asia/Shanghai") == "中国联通" &&
+        TaskWorker.MobileEnvironmentProfile.ResolveCarrierName(1, JObject.Parse("{isp:'电信'}"), "Asia/Shanghai") == "中国电信",
         "支持中英文运营商名称标准化映射（移动/联通/电信）");
 
     // 验证真实指纹库样本规范化：国产壳 -> Android WebView（不塞假 --brand-version）、osv 对齐 UA、Adreno 补 (TM)、IMG/HiSilicon 规范化、Chrome>135 钳制
@@ -156,28 +156,28 @@ using (var cancel = new CancellationTokenSource())
         redmiArgs.Contains("--carrier=\"中国移动\""),
         "国产壳浏览器按真机映射为 Android WebView（无假 brand-version），同步对齐 osv=16 与 Adreno (TM) 710");
 
-    var futureUa = SMAd.DeviceFingerprintNormalizer.NormalizeAndroidUserAgent(
+    var futureUa = TaskWorker.DeviceFingerprintNormalizer.NormalizeAndroidUserAgent(
         "Mozilla/5.0 (Linux; Android 15; X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.7559.10 Mobile Safari/537.36", true);
-    var (imgV, imgR) = SMAd.DeviceFingerprintNormalizer.NormalizeWebGl("IMG", "BXM-8-256", "Android WebView", "", false);
-    var (hwV, hwR) = SMAd.DeviceFingerprintNormalizer.NormalizeWebGl("Maleoon", "Maleoon 910", "Android WebView", "", false);
+    var (imgV, imgR) = TaskWorker.DeviceFingerprintNormalizer.NormalizeWebGl("IMG", "BXM-8-256", "Android WebView", "", false);
+    var (hwV, hwR) = TaskWorker.DeviceFingerprintNormalizer.NormalizeWebGl("Maleoon", "Maleoon 910", "Android WebView", "", false);
     Check(futureUa.Contains("Chrome/144.0.7559.10") &&
         imgV == "Imagination Technologies" && imgR == "PowerVR BXM-8-256" &&
         hwV == "HUAWEI" && hwR == "Maleoon 910",
         "严格保留设备库原始 Chrome 版本不钳制，IMG/Maleoon 厂商名自动规范化");
 
     // 验证 1.5K 与细长外屏边界修复 + 75/25 显示大小分布
-    var slimTall = SMAd.AndroidViewportMatcher.Match(1080, 2832, "Huawei", "VDE-AL00", 12345);
-    var k15a = SMAd.AndroidViewportMatcher.Match(1220, 2712, "Xiaomi", "2311DRK48C", 12345);
-    var k15b = SMAd.AndroidViewportMatcher.Match(1216, 2640, "Oppo", "PKB110", 12345);
+    var slimTall = TaskWorker.AndroidViewportMatcher.Match(1080, 2832, "Huawei", "VDE-AL00", 12345);
+    var k15a = TaskWorker.AndroidViewportMatcher.Match(1220, 2712, "Xiaomi", "2311DRK48C", 12345);
+    var k15b = TaskWorker.AndroidViewportMatcher.Match(1216, 2640, "Oppo", "PKB110", 12345);
     Check(!slimTall.IsFallback && !slimTall.IsSuspiciousInput && slimTall.CssWidth >= 355 && slimTall.CssWidth <= 415 &&
         k15a.CssWidth >= 355 && k15a.CssWidth <= 415 && k15b.CssWidth >= 355 && k15b.CssWidth <= 415,
         "1080x2832 细长外屏与 1216/1220 1.5K 屏无回退且 CSS 宽严格在 355~415px");
 
-    var factoryDpr = SMAd.AndroidViewportMatcher.Match(1280, 2772, "Xiaomi", "2607DRA18G").DeviceScaleFactor;
+    var factoryDpr = TaskWorker.AndroidViewportMatcher.Match(1280, 2772, "Xiaomi", "2607DRA18G").DeviceScaleFactor;
     int sameAsFactory = 0, altDpr = 0;
     for (int s = 1; s <= 200; s++)
     {
-        var r = SMAd.AndroidViewportMatcher.Match(1280, 2772, "Xiaomi", "2607DRA18G", s * 7919);
+        var r = TaskWorker.AndroidViewportMatcher.Match(1280, 2772, "Xiaomi", "2607DRA18G", s * 7919);
         if (Math.Abs(r.DeviceScaleFactor - factoryDpr) < 0.001f) sameAsFactory++;
         else altDpr++;
     }
@@ -185,14 +185,14 @@ using (var cancel = new CancellationTokenSource())
         $"同型号在不同用户种子下自然呈现 75/25 显示大小分布（默认={sameAsFactory}/200，相邻档位={altDpr}/200）");
 
     // 动态 js_memory_info 与命令行转义验证
-    var jsMemA = QTP.Plugins.SMAdTask.BuildJsMemoryInfoArgument(4, 1001);
-    var jsMemB = QTP.Plugins.SMAdTask.BuildJsMemoryInfoArgument(8, 2002);
+    var jsMemA = TaskWorker.TaskWorkerService.BuildJsMemoryInfoArgument(4, 1001);
+    var jsMemB = TaskWorker.TaskWorkerService.BuildJsMemoryInfoArgument(8, 2002);
     var partsA = jsMemA.Split('"')[1].Split('|').Select(long.Parse).ToArray();
     var partsB = jsMemB.Split('"')[1].Split('|').Select(long.Parse).ToArray();
     Check(jsMemA != jsMemB && partsA[0] < partsA[1] && partsA[1] < partsA[2] && partsB[2] > partsA[2],
         "js_memory_info 按内存档位与种子动态生成且严格满足 used < total < limit");
 
-    var escaped = QTP.Plugins.SMAdTask.FormatQuotedSwitch("--webgl-renderer", "ANGLE (\"Adreno\")\n750");
+    var escaped = TaskWorker.TaskWorkerService.FormatQuotedSwitch("--webgl-renderer", "ANGLE (\"Adreno\")\n750");
     Check(escaped == "--webgl-renderer=\"ANGLE (\\\"Adreno\\\") 750\"",
         "命令行引号参数安全转义双引号与换行符");
 
@@ -242,7 +242,7 @@ if (args.Length > 0)
     var errors = new List<Exception>();
     await using var controller = await DeviceTargetController.CreateAsync(lease.ProcessSession.CdpEndpoint, explicitProfile, 5,
         ex => { Console.WriteLine("Device target failure: " + ex); lock (errors) errors.Add(ex); }, token);
-    await using var sessions = new QTP.Plugins.CDPSessionManager(lease.Context);
+    await using var sessions = new TaskWorker.CDPSessionManager(lease.Context);
     var page = lease.Context.Pages[0];
     var cdp = await sessions.GetOrCreateSessionAsync(page);
     await controller.WaitForPageAsync(cdp, token);

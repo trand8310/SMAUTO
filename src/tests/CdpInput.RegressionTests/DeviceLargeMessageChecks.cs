@@ -5,7 +5,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using QTP.Common;
-using SMAd.DeviceEmulation;
+using TaskWorker.DeviceEmulation;
 
 internal static class DeviceLargeMessageChecks
 {

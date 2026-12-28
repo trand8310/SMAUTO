@@ -4,14 +4,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json.Linq;
 using HumanTouchP3.Input;
 using HumanTouchP3;
-using SMAd;
 using QTP;
 using QTP.Common;
 using QTP.Common.Infrastructure;
 using QTP.Common.Models;
-using QTP.Plugins;
-using SMAd.Models;
-using SMAd.PlaywrightHumanInput;
+using TaskWorker;
+using TaskWorker.Models;
+using TaskWorker.PlaywrightHumanInput;
 
 int checks = 0;
 void Check(bool condition, string name)
@@ -105,7 +104,7 @@ result = await ((IWorkerResultService)legacy).ExecuteWorkerWithResultAsync("test
 Check(result.Status == WorkerExecutionStatus.Canceled, "基类新入口直接调用也支持取消");
 
 // 单独验证业务失败与外部取消的映射，不启动浏览器。
-var build = typeof(SMAdTask).GetMethod("BuildWorkerResult", BindingFlags.Static | BindingFlags.NonPublic)!;
+var build = typeof(TaskWorkerService).GetMethod("BuildWorkerResult", BindingFlags.Static | BindingFlags.NonPublic)!;
 WorkerExecutionResult Build(WorkerRunContext? ctx, bool success = false, bool canceled = false, string? reason = null)
     => (WorkerExecutionResult)build.Invoke(null, new object?[] { ctx, success, canceled, reason })!;
 var context = new WorkerRunContext(new TaskConfig())
@@ -127,28 +126,28 @@ await using (var processes = new ChromiumSessionManager())
 {
     var settings = new AppSettings();
     var stats = new TaskStatsAggregator(null!, settings, NullLogger<TaskStatsAggregator>.Instance);
-    var created = new List<SMAdTask>();
-    SMAdTask CreateTask()
+    var created = new List<TaskWorkerService>();
+    TaskWorkerService CreateTask()
     {
         // 该场景不访问网络、设备或 Playwright；只使用结果和事件接口。
-        var task = new SMAdTask(null!, stats, processes, null!, null!, settings);
+        var task = new TaskWorkerService(null!, stats, processes, null!, null!, settings);
         created.Add(task);
         return task;
     }
-    var executor = new SmAdExecutor(CreateTask, stats, processes, NullLogger<SmAdExecutor>.Instance);
+    var executor = new TaskWorkerExecutor(CreateTask, stats, processes, NullLogger<TaskWorkerExecutor>.Instance);
     int logCount = 0;
     result = await executor.ExecuteAsync("canceled", new JObject(), cts.Token, _ => logCount++);
-    Check(result.Status == WorkerExecutionStatus.Canceled && created.Count == 0, "执行服务取消时不创建 SMAd");
+    Check(result.Status == WorkerExecutionStatus.Canceled && created.Count == 0, "执行服务取消时不创建 TaskWorker");
     result = await executor.ExecuteAsync("invalid-1", new JObject(), CancellationToken.None, _ => logCount++);
-    Check(result.Status == WorkerExecutionStatus.Failed && !string.IsNullOrEmpty(result.FailureReason), "执行服务转发 SMAd 参数失败结果");
-    Check(logCount > 0, "执行服务转发 SMAd 日志");
+    Check(result.Status == WorkerExecutionStatus.Failed && !string.IsNullOrEmpty(result.FailureReason), "执行服务转发 TaskWorker 参数失败结果");
+    Check(logCount > 0, "执行服务转发 TaskWorker 日志");
     int completedLogs = logCount;
     created[0].LogWriteLine("after execution");
     Check(logCount == completedLogs, "失败执行结束后解除日志订阅");
     await executor.ExecuteAsync("invalid-2", new JObject(), CancellationToken.None);
-    Check(created.Count == 2 && !ReferenceEquals(created[0], created[1]), "每次执行创建独立 SMAd 对象");
-    var brokenFactory = new SmAdExecutor(() => throw new InvalidOperationException("factory-test"),
-        stats, processes, NullLogger<SmAdExecutor>.Instance);
+    Check(created.Count == 2 && !ReferenceEquals(created[0], created[1]), "每次执行创建独立 TaskWorker 对象");
+    var brokenFactory = new TaskWorkerExecutor(() => throw new InvalidOperationException("factory-test"),
+        stats, processes, NullLogger<TaskWorkerExecutor>.Instance);
     result = await brokenFactory.ExecuteAsync("factory-failure", new JObject(), CancellationToken.None);
     Check(result.Status == WorkerExecutionStatus.Failed && result.FailureReason == "factory-test", "对象创建失败返回结构化结果");
     Check(processes.Count == 0, "无浏览器场景清理不会创建受管进程");

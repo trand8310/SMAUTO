@@ -1,3 +1,4 @@
+using TaskWorker.Diagnostics;
 using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
@@ -9,7 +10,7 @@ using Newtonsoft.Json.Linq;
 using QTP;
 using QTP.Common;
 using QTP.Common.Infrastructure;
-using QTP.Plugins;
+using TaskWorker;
 
 /// <summary>Runs production orchestration against controlled pages, with no external task/statistics service.</summary>
 internal static class FullPageFlowDiagnostics
@@ -55,7 +56,7 @@ internal static class FullPageFlowDiagnostics
                     if (!liveEntry) await browser.Contexts[0].RouteAsync("**/*", fixture.RouteAsync);
                     return browser;
                 });
-            var worker = new SMAdTask(provider, stats, processes, null!, null!, settings, runtime);
+            var worker = new TaskWorkerService(provider, stats, processes, null!, null!, settings, runtime);
             worker.OnLogEventHandler += (_, e) => Log(e.Message);
             var stateEvents = new List<string>();
             worker.OnStateChangedEventHandler += (_, e) => { lock (stateEvents) stateEvents.Add(e.Type.ToString()); };
@@ -79,8 +80,8 @@ internal static class FullPageFlowDiagnostics
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(settings.IpTtl));
             var result = await worker.ExecuteWorkerWithResultAsync("full-flow-" + Guid.NewGuid().ToString("N"), taskArgs, deadline.Token);
             var actions = result.ActionLogPath != null && File.Exists(result.ActionLogPath)
-                ? File.ReadLines(result.ActionLogPath).Select(line => System.Text.Json.JsonSerializer.Deserialize<SMAd.PageActions.PageActionRecord>(line)!).ToArray()
-                : Array.Empty<SMAd.PageActions.PageActionRecord>();
+                ? File.ReadLines(result.ActionLogPath).Select(line => System.Text.Json.JsonSerializer.Deserialize<TaskWorker.PageActions.PageActionRecord>(line)!).ToArray()
+                : Array.Empty<TaskWorker.PageActions.PageActionRecord>();
             var first = actions.FirstOrDefault(a => a.Intent == "Navigate" && a.Succeeded && a.AfterUrl.StartsWith(fixture.LandingUrl));
             var second = actions.FirstOrDefault(a => a.Intent == "Navigate" && a.Succeeded && a.AfterUrl.StartsWith(fixture.DetailUrl));
             var completedStay = logs.Any(line => line == "动作完成");
@@ -109,53 +110,12 @@ internal static class FullPageFlowDiagnostics
         Environment.ExitCode = failures == 0 ? 0 : 1;
     }
 
-    private sealed class ExecutableOverrideProcesses(ChromiumSessionManager inner, string executable) : IBrowserProcessManager
+    internal sealed class ExecutableOverrideProcesses(ChromiumSessionManager inner, string executable) : IBrowserProcessManager
     {
         public Task<ChromiumSession> StartChromium(string id, string ignoredExecutable, string userDir, TimeSpan ttl,
             string arguments = "--incognito", string? proxyServer = null, TimeSpan? readyTimeout = null, CancellationToken token = default) =>
             inner.StartChromium(id, executable, userDir, ttl, arguments + " --no-proxy-server", proxyServer, readyTimeout, token);
         public Task CloseAsync(string id) => inner.CloseAsync(id);
         public bool TryGetSession(string id, out ChromiumSession? session) => inner.TryGetSession(id, out session);
-    }
-
-    private sealed class FlowFixture
-    {
-        public FlowFixture(int round) { Site = round % 2 == 0 ? "BaiduB2B" : "1688"; FirstPopup = round % 2 == 0; SecondPopup = !FirstPopup; }
-        public string Site { get; }
-        public bool FirstPopup { get; }
-        public bool SecondPopup { get; }
-        public string EntryUrl => "https://search.fixture.invalid/entry";
-        public string LandingUrl => Site == "BaiduB2B" ? "https://b2b.baidu.com/m/aitf/list" : "https://m.1688.com/list";
-        public string DetailUrl => "https://detail.fixture.invalid/item";
-        public int EntryHits, LandingHits, DetailHits;
-        public async Task RouteAsync(IRoute route)
-        {
-            var url = route.Request.Url;
-            string? html = null;
-            if (route.Request.IsNavigationRequest)
-            {
-                if (url.StartsWith(EntryUrl))
-                {
-                    Interlocked.Increment(ref EntryHits);
-                    html = $"<div style='height:1100px'>本地完整流程：入口阅读区</div><div ad_dot_url='{LandingUrl}'><a class='c-title' data-url='{LandingUrl}' href='{LandingUrl}' {(FirstPopup ? "target='_blank'" : "")}>本地测试目标，点击进入落地页</a><span>广告（本地夹具）</span></div><div style='height:2400px'>入口尾部阅读区</div>";
-                }
-                else if (url.StartsWith(LandingUrl))
-                {
-                    Interlocked.Increment(ref LandingHits);
-                    html = "<header>本地落地页：浏览后随机二跳</header>" + string.Join("", Enumerable.Range(0, 35).Select(i =>
-                    {
-                        var link = $"<a class='product-item-link list-title' href='{DetailUrl}?id={i}' {(SecondPopup ? "target='_blank'" : "")}>测试项目 {i}：点击进入详情</a>";
-                        return Site == "BaiduB2B" ? link : $"<div class='offer-item'>{link}</div>";
-                    }));
-                }
-                else if (url.StartsWith(DetailUrl))
-                {
-                    Interlocked.Increment(ref DetailHits);
-                    html = "<header>本地详情页：二跳已完成</header>" + string.Join("", Enumerable.Range(0, 40).Select(i => $"<p style='height:120px'>详情阅读内容 {i}</p>"));
-                }
-            }
-            if (html == null) { await route.FulfillAsync(new() { Status = 204, Body = "" }); return; }
-            await route.FulfillAsync(new() { Status = 200, ContentType = "text/html;charset=utf-8", Body = "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;padding:12px;font:18px sans-serif}a{display:block;box-sizing:border-box;padding:32px 16px;margin:12px 0;min-height:140px;background:#eef;color:#123;border:1px solid #abc}header{height:56px}span{font-size:14px}</style>" + html });
-        }
     }
 }

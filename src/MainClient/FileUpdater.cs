@@ -23,7 +23,7 @@ namespace MainClient
         public string File { get; set; } = string.Empty;
         public string Hash { get; set; } = string.Empty;
         public long Size { get; set; }
-        public string Text => Path.GetFileNameWithoutExtension(File);//.Replace("SMAD_", "");
+        public string Text => Path.GetFileNameWithoutExtension(File);
     }
 
     public class VersionResponse
@@ -89,7 +89,6 @@ namespace MainClient
         {
             try
             {
-                //app=smad&runtime_version=1.2.3.4
                 var baseUrl = new Uri(taskApiUrl).GetLeftPart(UriPartial.Authority);
                 var url = $"{baseUrl}/api{_apiVersion}/update.php?action=get_latest&prefix={AppConsts.AppPrefix}&runtime_version={AppConsts.AppVersion}&_t={DateTime.Now.Ticks}";
                 using var response = await _httpClient.GetAsync(url, token);
@@ -359,7 +358,6 @@ namespace MainClient
             {
                 OnProgressChanged(0, "开始备份当前文件...");
 
-                //string versionBackupDir = Path.Combine(HistoryDirectory, DateTime.Now.ToString("yyyyMMdd_HHmmss"), $"SMAD_v{AppSettings.AppVertion}");
                 //Directory.CreateDirectory(versionBackupDir);
                 //foreach (var file in Directory.GetFiles(BaseDirectory))
                 //{

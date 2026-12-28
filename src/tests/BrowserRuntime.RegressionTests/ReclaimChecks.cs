@@ -32,7 +32,7 @@ internal static class ReclaimChecks
                 "真实提前退出在独立日志保留原始启动错误、退出码和非强制回收证据");
         }
         {
-            var profile = Path.Combine(Path.GetTempPath(), "smad-cleanup-lock-" + Guid.NewGuid().ToString("N"));
+            var profile = Path.Combine(Path.GetTempPath(), "taskworker-cleanup-lock-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(profile);
             await using var cleanup = new ProfileCleanupQueue(1, retryDelays: [TimeSpan.FromMilliseconds(20)]);
             using (var lockedFile = new FileStream(Path.Combine(profile, "Account Web Data"),

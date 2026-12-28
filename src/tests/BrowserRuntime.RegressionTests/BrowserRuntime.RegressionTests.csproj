@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Libraries/QTP.Common/QTP.Common.csproj" />
-    <ProjectReference Include="../../Plugins/SMAd/SMAd.csproj" />
+    <ProjectReference Include="../../TaskWorker/TaskWorker.csproj" />
     <Compile Include="../../MainClient/UiTask/PipelineRunner.cs" Link="PipelineRunner.cs" />
   </ItemGroup>
 </Project>

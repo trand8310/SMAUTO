@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Plugins/SMAd/SMAd.csproj" />
-    <Compile Include="../../MainClient/Services/SmAdExecutor.cs" Link="SmAdExecutor.cs" />
+    <ProjectReference Include="../../TaskWorker/TaskWorker.csproj" />
+    <Compile Include="../../MainClient/Services/TaskWorkerExecutor.cs" Link="TaskWorkerExecutor.cs" />
     <Compile Include="../../MainClient/Services/ProxyIpMetadata.cs" Link="ProxyIpMetadata.cs" />
   </ItemGroup>
 </Project>

@@ -3,9 +3,9 @@ using Microsoft.Playwright;
 using Newtonsoft.Json.Linq;
 using QTP.Common;
 using QTP.Common.Models;
-using QTP.Plugins;
-using SMAd.Models;
-using SMAd.PageActions;
+using TaskWorker;
+using TaskWorker.Models;
+using TaskWorker.PageActions;
 
 internal static class ProxyFailureChecks
 {
@@ -17,10 +17,10 @@ internal static class ProxyFailureChecks
         endpoint.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
         var port = ((System.Net.IPEndPoint)endpoint.LocalEndPoint!).Port;
         var proxyContext = await browser.NewContextAsync(new() { Proxy = new() { Server = $"http://127.0.0.1:{port}" } });
-        var worker = new SMAdTask(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
+        var worker = new TaskWorkerService(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
         using var cancellation = new CancellationTokenSource();
         var ctx = new WorkerRunContext(new() { LinkedCts = cancellation, TaskArgs = JObject.Parse("{isProxyMode:true}") });
-        var handle = typeof(SMAdTask).GetMethod("HandleRequestFailure", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var handle = typeof(TaskWorkerService).GetMethod("HandleRequestFailure", BindingFlags.NonPublic | BindingFlags.Instance)!;
         proxyContext.RequestFailed += (_, request) => handle.Invoke(worker, new object[] { ctx, request });
         try
         {
@@ -73,7 +73,7 @@ internal static class ProxyFailureChecks
         catch (ArgumentException) { mismatch = true; }
         check(mismatch, "检测与浏览器协议冲突时拒绝启动");
 
-        var worker = new SMAdTask(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
+        var worker = new TaskWorkerService(null!, null!, null!, null!, null!, new QTP.Common.Infrastructure.AppSettings());
         var page = ActionStub.Create<IPage>();
         var frame = ActionStub.Create<IFrame>();
         ActionStub.Of(page).Frame = frame;
@@ -87,14 +87,14 @@ internal static class ProxyFailureChecks
         requestState.Failure = "net::ERR_TUNNEL_CONNECTION_FAILED";
         var ctx = new WorkerRunContext(new() { LinkedCts = new(), TaskArgs = JObject.Parse("{isProxyMode:true}") });
         ctx.SetActivePage(page, Stub.Create<ICDPSession>());
-        var handleFailure = typeof(SMAdTask).GetMethod("HandleRequestFailure", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var handleFailure = typeof(TaskWorkerService).GetMethod("HandleRequestFailure", BindingFlags.NonPublic | BindingFlags.Instance)!;
         handleFailure.Invoke(worker, new object[] { ctx, request });
         check(ctx.ProxyFailed && ctx.Config.LinkedCts.IsCancellationRequested && ctx.BrowserFailureKind == BrowserStopKind.ProxyFailed,
             "about:blank首次导航隧道失败立即停止且记录代理回收原因");
         var originalReason = ctx.ProxyFailedReason;
         Parallel.For(0, 20, _ => ctx.TryMarkProxyFailure(ProxyFailureKind.Authentication, "later failure"));
         check(ctx.ProxyFailedReason == originalReason, "并发代理失败保留首次分类和原因");
-        var buildResult = typeof(SMAdTask).GetMethod("BuildWorkerResult", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var buildResult = typeof(TaskWorkerService).GetMethod("BuildWorkerResult", BindingFlags.NonPublic | BindingFlags.Static)!;
         var result = (WorkerExecutionResult)buildResult.Invoke(null, new object?[] { ctx, true, false, null })!;
         check(result.Status == WorkerExecutionStatus.Failed && result.ProxyFailure == ProxyFailureKind.TargetRoute,
             "失效代理返回明确失败类型供MainClient停止剩余UV");
@@ -105,7 +105,7 @@ internal static class ProxyFailureChecks
         ActionStub.Of(response).Status = 503;
         ActionStub.Of(response).Request = request;
         ActionStub.Of(response).Url = requestState.Url;
-        var handleResponse = typeof(SMAdTask).GetMethod("HandleDocumentResponse", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var handleResponse = typeof(TaskWorkerService).GetMethod("HandleDocumentResponse", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var earlyRequest = ActionStub.Create<IRequest>();
         ActionStub.Of(earlyRequest).NavigationRequest = true;
         ActionStub.Of(earlyRequest).FrameError = new PlaywrightException("Frame for this navigation request is not available");

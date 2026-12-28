@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Playwright;
-using SMAd.DeviceEmulation;
+using TaskWorker.DeviceEmulation;
 
 internal static class DeviceTargetFailureChecks
 {
@@ -93,9 +93,9 @@ internal static class DeviceTargetFailureChecks
         {
             baselineLoad = new System.Runtime.Loader.AssemblyLoadContext("baseline-controller", isCollectible: true);
             var assembly = baselineLoad.LoadFromAssemblyPath(Path.GetFullPath(baselineAssembly));
-            var oldProfile = Activator.CreateInstance(assembly.GetType("SMAd.DeviceEmulation.DeviceDisplayProfile")!,
+            var oldProfile = Activator.CreateInstance(assembly.GetType("TaskWorker.DeviceEmulation.DeviceDisplayProfile")!,
                 new object[] { 400, 800, 400, 720, 400, 696, 1f, true, 400, 800 });
-            var creating = (Task)assembly.GetType("SMAd.DeviceEmulation.DeviceTargetController")!.GetMethod("CreateAsync")!
+            var creating = (Task)assembly.GetType("TaskWorker.DeviceEmulation.DeviceTargetController")!.GetMethod("CreateAsync")!
                 .Invoke(null, new object[] { $"ws://127.0.0.1:{port}/", oldProfile!, 5, (Action<Exception>)(_ => Interlocked.Increment(ref fatal)), token })!;
             await creating;
             controller = (IAsyncDisposable)creating.GetType().GetProperty("Result")!.GetValue(creating)!;

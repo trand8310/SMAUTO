@@ -7,7 +7,7 @@ internal static class DomBrowserChecks
     public static async Task RunAsync(string executable, Action<bool, string> check)
     {
         await using var processes = new ChromiumSessionManager();
-        var profile = Path.Combine(Path.GetTempPath(), "smad-dom-" + Guid.NewGuid().ToString("N"));
+        var profile = Path.Combine(Path.GetTempPath(), "taskworker-dom-" + Guid.NewGuid().ToString("N"));
         var process = await processes.StartChromium("dom-fixture", Path.GetFullPath(executable), profile,
             TimeSpan.FromMinutes(2), arguments: "--headless=new --no-first-run --disable-background-networking about:blank");
         using var playwright = await Playwright.CreateAsync();

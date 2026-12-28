@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 using QTP;
 using QTP.Common;
 using QTP.Common.Infrastructure;
-using QTP.Plugins;
+using TaskWorker;
 using Serilog;
 using Serilog.Events;
 using System.Diagnostics;
@@ -164,9 +164,9 @@ namespace MainClient
                     services.AddSingleton<AdeHelper>();
                     services.AddSingleton<IpHelper>();
                     services.AddSingleton<ProxyTester>();
-                    services.AddTransient<SMAdTask>();
-                    services.AddSingleton<Func<SMAdTask>>(sp => () => sp.GetRequiredService<SMAdTask>());
-                    services.AddSingleton<SmAdExecutor>();
+                    services.AddTransient<TaskWorkerService>();
+                    services.AddSingleton<Func<TaskWorkerService>>(sp => () => sp.GetRequiredService<TaskWorkerService>());
+                    services.AddSingleton<TaskWorkerExecutor>();
                     services.AddTransient<MainForm>();
 
                 })

@@ -8,10 +8,9 @@ using Newtonsoft.Json.Linq;
 using HumanTouchP3.Input;
 using QTP.Common;
 using QTP.Common.Infrastructure;
-using QTP.Plugins;
-using SMAd.Models;
-using SMAd.PageActions;
-using SMAd;
+using TaskWorker.Models;
+using TaskWorker.PageActions;
+using TaskWorker;
 
 internal static class StartupDiagnostics
 {
@@ -25,6 +24,8 @@ internal static class StartupDiagnostics
             .GroupBy(d => (d.Value<string>("make"), d.Value<string>("model"))).Select(g => g.First()).Take(20).ToArray();
         var rounds = Math.Clamp(int.Parse(Option("--rounds", "6")), 1, 30);
         var actualUrl = Option("--url", "");
+        var specialized = args.Any(x => x is "--entry-readiness-live" or "--ai-site-live" or "--ai-site-inspect" or "--ai-site-close");
+        if (specialized) actualUrl = TaskWorker.Diagnostics.PageDebugRequest.ValidateUrl(actualUrl);
         var reportRoot = Path.GetFullPath(Path.Combine("artifacts", "browser-operation-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(reportRoot);
         var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -55,7 +56,7 @@ internal static class StartupDiagnostics
                 dev["model"] = Regex.Replace(model.Groups[2].Value.Trim(), "^.*?;\\s*", "");
             }
             if (os == 7) { dev["gpu"] = dev["renderer"]; dev["vendor"] = dev["vender"]; }
-            var worker = new SMAdTask(provider, null!, processes, null!, null!, settings, runtime);
+            var worker = new TaskWorkerService(provider, null!, processes, null!, null!, settings, runtime);
             worker.OnLogEventHandler += (_, e) => Log(e.Message);
             var taskArgs = new JObject
             {
@@ -80,7 +81,7 @@ internal static class StartupDiagnostics
             {
                 lease = await runtime.AcquireAsync(new("diagnostic-" + round, executable, Path.Combine(reportRoot, "profile-" + round),
                     TimeSpan.FromSeconds(settings.IpTtl), "about:blank " + string.Join(" ", switches) + " --no-proxy-server"), token);
-                ctx = new WorkerRunContext(config) { BrowserSession = lease, Browser = lease.Browser, Context = lease.Context,
+                ctx = new WorkerRunContext(config, Log) { BrowserSession = lease, Browser = lease.Browser, Context = lease.Context,
                     CdpManager = new CDPSessionManager(lease.Context) };
                 lease.RegisterCleanup(async () =>
                 {
@@ -90,7 +91,7 @@ internal static class StartupDiagnostics
                 stage = "production page initialization";
                 await (Task)Invoke(worker, "AttachLifecycleEventsAsync", ctx, token)!;
                 await (Task)Invoke(worker, "ConfigureContextAsync", ctx, token)!;
-                var user = HumanUserProfile.CreateRandom(SMAd.PlaywrightHumanInput.StableSeed.Create(dev));
+                var user = HumanUserProfile.CreateRandom(TaskWorker.PlaywrightHumanInput.StableSeed.Create(dev));
                 ctx.human = new HumanTouchOperator(new HumanTouchOperatorOptions
                 {
                     Session = new HumanTouchSession(user, dev.Value<string>("make") ?? "", dev.Value<string>("model") ?? "", desktopCdp: true),
@@ -102,11 +103,9 @@ internal static class StartupDiagnostics
                 if (args.Contains("--entry-readiness-live"))
                 {
                     stage = "configured entry live readiness";
-                    var source = await File.ReadAllTextAsync("Plugins/SMAd/SMAdTask.cs", token);
-                    var configuredUrl = Regex.Match(source, "(?m)^\\s*entry\\.FirstPageUrl\\s*=\\s*\"(https?://[^\"]+)\";");
-                    if (!configuredUrl.Success) throw new Exception("No active test entry URL found");
+                    var diagnosticUrl = new Uri(actualUrl);
                     var timer = Stopwatch.StartNew();
-                    var result = await EntryPageNavigator.NavigateAsync(page, configuredUrl.Groups[1].Value,
+                    var result = await EntryPageNavigator.NavigateAsync(page, diagnosticUrl.AbsoluteUri,
                         config.PageLoadingTimeoutMs, token, Log);
                     if (!result.Opened) throw new Exception("Test entry did not open: " + result.Reason);
                     var readiness = await page.EvaluateAsync<string>("() => document.readyState").WaitAsync(TimeSpan.FromSeconds(5), token);
@@ -125,20 +124,20 @@ internal static class StartupDiagnostics
                 if (args.Contains("--ai-site-live") || args.Contains("--ai-site-inspect") || args.Contains("--ai-site-close"))
                 {
                     stage = "configured AI site live test";
-                    var source = await File.ReadAllTextAsync("Plugins/SMAd/SMAdTask.cs", token);
-                    var configuredUrl = Regex.Match(source, "(?m)^\\s*entry\\.FirstPageUrl\\s*=\\s*\"(https://aisite\\.[^\"]+)\";");
-                    if (!configuredUrl.Success) throw new Exception("No active AI site URL found in the test branch");
+                    var diagnosticUrl = new Uri(actualUrl);
+                    if (diagnosticUrl.Scheme != Uri.UriSchemeHttps || diagnosticUrl.Host != "aisite.wejianzhan.com")
+                        throw new ArgumentException("AI 站点诊断需要对应的 HTTPS 地址");
                     ctx.SetActivePage(page, cdp);
                     ctx.human.Engine.IsActiveBinding = (p, s) => ctx.ActivePage is { } active &&
                         ReferenceEquals(active.Page, p) && ReferenceEquals(active.Session, s);
-                    var entry = await EntryPageNavigator.NavigateAsync(page, configuredUrl.Groups[1].Value,
+                    var entry = await EntryPageNavigator.NavigateAsync(page, diagnosticUrl.AbsoluteUri,
                         settings.PageLoadingTimeout * 1000, token, Log);
                     if (!entry.Opened) throw new Exception("AI site entry failed: " + entry.Reason);
                     await Task.Delay(5000, token);
                     if (args.Contains("--ai-site-close"))
                     {
                         stage = "close AI site popup";
-                        var method = typeof(SMAd.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("ClosePopupAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+                        var method = typeof(TaskWorker.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("ClosePopupAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
                         var closeTask = (Task)method.Invoke(null, new object[] { ctx, token, (Action<string>)Log })!;
                         await closeTask;
                         var closeResult = closeTask.GetType().GetProperty("Result")!.GetValue(closeTask)!.ToString();
@@ -160,8 +159,8 @@ internal static class StartupDiagnostics
                     }
                     else
                     {
-                        ctx.LandingDispatcher = new SMAd.LandingPolicy.LandingPageStrategyDispatcher(
-                            new[] { new SMAd.LandingPolicy.AiSiteLandingPageStrategy(worker) });
+                        ctx.LandingDispatcher = new TaskWorker.LandingPolicy.LandingPageStrategyDispatcher(
+                            new[] { new TaskWorker.LandingPolicy.AiSiteLandingPageStrategy() });
                         stage = "production AI site strategy";
                         await (Task<FlowControl>)Invoke(worker, "HandleLandingPageAsync", ctx, token)!;
                         Log("AI site production strategy returned");
@@ -231,20 +230,21 @@ internal static class StartupDiagnostics
                     async (p, ct) => await (Task)Invoke(worker, "ActivatePageAsync", ctx, p, ct)!, token);
                 if (!result.Succeeded) throw new Exception(result.Reason);
                 }
-                if (actualUrl.Length != 0)
+                if (!specialized && actualUrl.Length != 0)
                 {
                     stage = "actual page navigation";
                     var entry = await EntryPageNavigator.NavigateAsync(ctx.Page!, actualUrl, settings.PageLoadingTimeout * 1000, token, Log);
                     if (!entry.Opened) throw new Exception(entry.Reason);
                     stage = "actual page touch input";
-                    var inputs = ctx.Page.Locator("input[type=search], input[type=text], input[name=q], textarea");
+                    var active = ctx.ActivePage ?? throw new InvalidOperationException("No active page");
+                    var inputs = active.Page.Locator("input[type=search], input[type=text], input[name=q], textarea");
                     var inputCount = await inputs.CountAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
                     bool touchedInput = false;
                     for (int i = 0; i < Math.Min(inputCount, 8); i++)
                     {
                         var input = inputs.Nth(i);
                         if (!await input.IsVisibleAsync().WaitAsync(TimeSpan.FromSeconds(5), token)) continue;
-                        touchedInput = await ctx.human.TapAsync(ctx.Page, ctx.CdpSession!, input, cancellationToken: token);
+                        touchedInput = await ctx.human.TapAsync(active.Page, active.Session, input, cancellationToken: token);
                         if (touchedInput)
                             touchedInput = await input.EvaluateAsync<bool>("el => document.activeElement === el").WaitAsync(TimeSpan.FromSeconds(5), token);
                         if (touchedInput) break;
@@ -252,13 +252,13 @@ internal static class StartupDiagnostics
                     Log($"Actual search page input touched={touchedInput}, candidates={inputCount}");
                     if (!touchedInput) throw new Exception("No search input received a touch");
                     stage = "actual page DOM after tap";
-                    await ctx.Page.EvaluateAsync<string>("document.readyState").WaitAsync(TimeSpan.FromSeconds(5), token);
+                    await ctx.Operator.Page.EvaluateAsync<string>("document.readyState").WaitAsync(TimeSpan.FromSeconds(5), token);
                     stage = "actual page touch scroll";
-                    var actualSwipe = await ctx.human.SwipeByIntentAsync(ctx.Page!, ctx.CdpSession!, SwipeIntent.Reading, token).WaitAsync(TimeSpan.FromSeconds(15), token);
+                    var actualSwipe = await ctx.Operator.SwipeAsync(SwipeIntent.Reading, token).WaitAsync(TimeSpan.FromSeconds(15), token);
                     Log($"Actual page swipe verified={actualSwipe?.ScrollChanged == true}");
                     if (actualSwipe?.ScrollChanged != true) throw new Exception("Actual page scroll was not verified");
                     stage = "actual page DOM after scroll";
-                    await ctx.Page.EvaluateAsync<string>("document.readyState").WaitAsync(TimeSpan.FromSeconds(5), token);
+                    await ctx.Operator.Page.EvaluateAsync<string>("document.readyState").WaitAsync(TimeSpan.FromSeconds(5), token);
                 }
                 stage = "completed";
             }
@@ -444,7 +444,7 @@ internal static class StartupDiagnostics
 
     private static async Task VerifyAiSiteNoResultAsync(IPage page, CancellationToken token, Action<string> log)
     {
-        var method = typeof(SMAd.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("FindVisibleAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var method = typeof(TaskWorker.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("FindVisibleAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         Task<ILocator?> Find(ILocator locator) => (Task<ILocator?>)method.Invoke(null, new object[] { locator, token })!;
         const string text = "抱歉，未能匹配到合适的课程";
         var html = $"<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><div class='ad-card-title'>可见课程</div><div style='display:none'>{text}</div><div style='display:none'>{text}</div>";
@@ -463,7 +463,7 @@ internal static class StartupDiagnostics
     private static async Task VerifyAiSiteCloseAsync(WorkerRunContext ctx, CancellationToken token, Action<string> log)
     {
         var page = ctx.Page!;
-        var method = typeof(SMAd.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("ClosePopupAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var method = typeof(TaskWorker.LandingPolicy.AiSiteLandingPageStrategy).GetMethod("ClosePopupAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         async Task<string> Close()
         {
             var task = (Task)method.Invoke(null, new object[] { ctx, token, log })!;

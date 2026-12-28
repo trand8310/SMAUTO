@@ -3,7 +3,7 @@ using System.Text.Json;
 using Microsoft.Playwright;
 using HumanTouchP3.Input;
 using QTP.Common;
-using QTP.Plugins;
+using TaskWorker;
 using System.Management;
 
 internal static class LocalStressChecks

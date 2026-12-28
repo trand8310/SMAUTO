@@ -44,7 +44,7 @@ namespace MainClient
         private readonly FileUpdater _fileUpdater;
         private readonly ProxyTester _ipTester;
         private readonly TaskStatsAggregator _aggregator;
-        private readonly SmAdExecutor _smAdExecutor;
+        private readonly TaskWorkerExecutor _taskWorkerExecutor;
         private readonly BrowserRuntimeManager _browserRuntime;
         private readonly SemaphoreSlim _runnerTransition = new(1, 1);
         private bool _closingStarted, _closeCompleted;
@@ -659,7 +659,7 @@ namespace MainClient
 
 
         public MainForm(
-            SmAdExecutor smAdExecutor,
+            TaskWorkerExecutor taskWorkerExecutor,
             TaskStatsAggregator aggregator,
             AdeHelper adeHelper,
             FileUpdater fileUpdater,
@@ -670,7 +670,7 @@ namespace MainClient
             ILogger<MainForm> logger, BrowserRuntimeManager browserRuntime)
         {
             InitializeComponent();
-            this._smAdExecutor = smAdExecutor;
+            this._taskWorkerExecutor = taskWorkerExecutor;
             _browserRuntime = browserRuntime;
             this._aggregator = aggregator;
             this._adeHelper = adeHelper;
@@ -681,9 +681,9 @@ namespace MainClient
             this._logger = logger;
             this._httpClientFactory = httpClientFactory;
             this.Text += $"{AppConsts.AppVersion}";
-            comboBox_QTPName.Items.Add(SmAdExecutor.ServiceName);
             InitKernelVersion();
             LoadAppSetting();
+            AddPageDebugTab();
             #region 数据初始化
             foreach (var item in new ManagementObjectSearcher("Select * from Win32_ComputerSystem").Get())
             {
@@ -959,9 +959,6 @@ namespace MainClient
                 _appSettings.Protocol = "http";
 
 
-            // 直接引用模式仅使用 SMAd；旧配置不再影响任务选择。
-            _appSettings.QTPName = SmAdExecutor.ServiceName;
-            comboBox_QTPName.SelectedIndex = 0;
             textBox_ProxyIpUrl.Text = _appSettings.ProxyIpUrl;
             textBox_TaskApiUrl.Text = _appSettings.TaskApiUrl;
             textBox_DevApiUrl.Text = _appSettings.DevApiUrl;
@@ -1017,7 +1014,6 @@ namespace MainClient
         {
             lock (lock_config)
             {
-                _appSettings.QTPName = comboBox_QTPName.Text;
                 _appSettings.ProxyIpUrl = textBox_ProxyIpUrl.Text;
                 _appSettings.TaskApiUrl = textBox_TaskApiUrl.Text;
                 _appSettings.DevApiUrl = textBox_DevApiUrl.Text;
@@ -1323,7 +1319,7 @@ namespace MainClient
 
                         var pluginArgs = BuildPluginArgs(ctx, task, dev, consumerId, uvIndex);
 
-                        bool stopRemainingUv = await ExecuteSmAdOnceAsync(
+                        bool stopRemainingUv = await ExecuteTaskOnceAsync(
                             ctx,
                             pluginArgs,
                             consumerId,
@@ -1710,17 +1706,17 @@ namespace MainClient
                 var original = dev.DeepClone();
                 try
                 {
-                    if (SMAd.DeviceValidation.TryPrepare(dev, (int)os, out var reason, out var repaired))
+                    if (TaskWorker.DeviceValidation.TryPrepare(dev, (int)os, out var reason, out var repaired))
                     {
-                        if (repaired) SMAd.DeviceValidation.LogDevice(taskId, uvIndex + 1, reason, original);
+                        if (repaired) TaskWorker.DeviceValidation.LogDevice(taskId, uvIndex + 1, reason, original);
                         return dev;
                     }
-                    SMAd.DeviceValidation.LogDevice(taskId, uvIndex + 1, reason, original);
+                    TaskWorker.DeviceValidation.LogDevice(taskId, uvIndex + 1, reason, original);
                     _logger.LogWarning("设备被跳过: {Reason}; taskId={TaskId}, uv={Uv}, attempt={Attempt}", reason, taskId, uvIndex + 1, retry + 1);
                 }
                 catch (Exception ex)
                 {
-                    SMAd.DeviceValidation.LogDevice(taskId, uvIndex + 1, "设备校验异常: " + ex.GetType().Name, original);
+                    TaskWorker.DeviceValidation.LogDevice(taskId, uvIndex + 1, "设备校验异常: " + ex.GetType().Name, original);
                     _logger.LogWarning(ex, "设备校验失败，尝试下一个设备。taskId={TaskId}, uv={Uv}", taskId, uvIndex + 1);
                 }
             }
@@ -1784,7 +1780,7 @@ namespace MainClient
         }
 
         /// <summary>
-        /// 构造插件参数
+        /// 构造任务参数
         /// </summary>
         /// <param name="ctx"></param>
         /// <param name="task"></param>
@@ -1833,7 +1829,7 @@ namespace MainClient
         }
 
         /// <summary>
-        /// 执行一次 SMAd，并决定是否停止剩余 UV
+        /// 执行一次 TaskWorker，并决定是否停止剩余 UV
         /// </summary>
         /// <param name="ctx"></param>
         /// <param name="args"></param>
@@ -1841,14 +1837,14 @@ namespace MainClient
         /// <param name="uvIndex"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        private async Task<bool> ExecuteSmAdOnceAsync(
+        private async Task<bool> ExecuteTaskOnceAsync(
             ConsumerTaskContext ctx, JObject args, int consumerId, int uvIndex, CancellationToken token, IPlaywrightProvider playwrightProvider)
         {
             var executionId = Guid.NewGuid().ToString("D");
             LogWriteLine(
                 $"提交任务:{ctx.TaskTitle}[{ctx.TaskId}_{consumerId}_s{consumerId}_{uvIndex + 1}],os={ctx.OS},proxy={ctx.ProxyServer ?? "False"},realIp={ctx.RealIp},uv={ctx.TotalUV}/{uvIndex + 1}");
 
-            var result = await _smAdExecutor.ExecuteAsync(executionId, args, token, e => LogWriteLine(e), playwrightProvider);
+            var result = await _taskWorkerExecutor.ExecuteAsync(executionId, args, token, e => LogWriteLine(e), playwrightProvider);
             Interlocked.Add(ref _adPages, result.AdPages);
             Interlocked.Add(ref _noAdPages, result.NoAdPages);
             Interlocked.Add(ref _adClickFailedPages, result.AdClickFailedPages);
@@ -2313,6 +2309,7 @@ namespace MainClient
             Enabled = false;
             try
             {
+                _pageDebugCancellation?.Cancel();
                 await StopRunnerAsync();
                 if (_wsClient != null)
                 {

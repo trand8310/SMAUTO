@@ -7,7 +7,7 @@ internal static class MovementBrowserChecks
     public static async Task RunAsync(string executable, Action<bool, string> check, bool headed = false, bool filterOnly = false)
     {
         await using var processes = new ChromiumSessionManager();
-        var profile = Path.Combine(Path.GetTempPath(), "smad-movement-" + Guid.NewGuid().ToString("N"));
+        var profile = Path.Combine(Path.GetTempPath(), "taskworker-movement-" + Guid.NewGuid().ToString("N"));
         var process = await processes.StartChromium("movement-fixture", Path.GetFullPath(executable), profile,
             TimeSpan.FromMinutes(3), arguments: (headed ? "" : "--headless=new ") + "--no-first-run --disable-background-networking about:blank");
         using var playwright = await Playwright.CreateAsync();
@@ -32,7 +32,7 @@ internal static class MovementBrowserChecks
                 <div class="adcard-row-one-root"><span class="adcard-row-one-content-title">Visible title</span></div>
                 <button class="bottom-consult-button">Consult</button>
                 """);
-            var sjhFilter = typeof(SMAd.LandingPolicy.BaiduSJHLandingPageStrategy).GetMethod(
+            var sjhFilter = typeof(TaskWorker.LandingPolicy.BaiduSJHLandingPageStrategy).GetMethod(
                 "GetVisibleCandidateIndicesAsync", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
             var sjhCandidates = await (Task<int[]>)sjhFilter.Invoke(null, new object[] {
                 page.Locator(".adcard-row-one-root,.bottom-consult-button,.adcard-row-one-content-title"), CancellationToken.None })!;
@@ -108,14 +108,14 @@ internal static class MovementBrowserChecks
                 <div id="panel"><div class="offer-item offer" style="top:130px">Clipped</div></div>
                 <script>window.clicks=0</script>
                 """);
-            var visibleFilter = typeof(SMAd.LandingPolicy.BaiduB2BLandingPageStrategy).GetMethod(
+            var visibleFilter = typeof(TaskWorker.LandingPolicy.BaiduB2BLandingPageStrategy).GetMethod(
                 "GetVisibleCandidateIndicesAsync", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
             async Task<int[]> VisibleIndices() => await (Task<int[]>)visibleFilter.Invoke(null,
                 new object[] { page.Locator(".offer"), CancellationToken.None })!;
             check((await VisibleIndices()).SequenceEqual(new[] { 1 }),
                 "爱采购当前视口候选排除顶栏底栏遮挡、屏外及容器裁剪元素");
-            var sharedFilter = typeof(SMAd.LandingPolicy.AliLandingPageStrategy).Assembly
-                .GetType("SMAd.LandingPolicy.ViewportLandingInteraction")!.GetMethod(
+            var sharedFilter = typeof(TaskWorker.LandingPolicy.AliLandingPageStrategy).Assembly
+                .GetType("TaskWorker.LandingPolicy.ViewportLandingInteraction")!.GetMethod(
                     "GetVisibleCandidateIndicesAsync", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
             var aliIndices = await (Task<int[]>)sharedFilter.Invoke(null, new object[] {
                 page.Locator("div[class^='offer-item']"), CancellationToken.None })!;
@@ -173,7 +173,7 @@ internal static class MovementBrowserChecks
             });
             try
             {
-                var entry = await SMAd.PageActions.EntryPageNavigator.NavigateAsync(entryPage,
+                var entry = await TaskWorker.PageActions.EntryPageNavigator.NavigateAsync(entryPage,
                     "https://entry-fixture.test/search", 5000, default, message =>
                     { entryLogs.Enqueue(message); Console.WriteLine("ENTRY DIAGNOSTIC: " + message); });
                 check(entry.Opened && entryRequests == 2 && browser.IsConnected,

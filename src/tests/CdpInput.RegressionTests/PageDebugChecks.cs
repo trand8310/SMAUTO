@@ -1,0 +1,105 @@
+using Microsoft.Playwright;
+using QTP.Common;
+using QTP.Common.Infrastructure;
+using TaskWorker;
+using TaskWorker.Diagnostics;
+using TaskWorker.LandingPolicy;
+using TaskWorker.Models;
+
+internal static class PageDebugChecks
+{
+    internal static async Task RunAsync(Action<bool, string> check)
+    {
+        var worker = new TaskWorkerService(null!, null!, null!, null!, null!, new AppSettings());
+        check(worker.MatchStrategy("https://m.1688.com/list") == nameof(AliLandingPageStrategy) &&
+              worker.MatchStrategy("https://b2b.baidu.com/") == nameof(BaiduB2BLandingPageStrategy) &&
+              worker.MatchStrategy("https://aisite.wejianzhan.com.example.test/") == nameof(DefaultLandingPageStrategy) &&
+              worker.MatchStrategy("https://example.test/b2b.baidu.com") == nameof(DefaultLandingPageStrategy),
+              "离线策略匹配使用生产注册顺序和默认策略");
+        foreach (var url in new[] { "file:///C:/test", "https://user:pass@example.test/" })
+        {
+            try { worker.MatchStrategy(url); throw new Exception("Invalid URL accepted"); }
+            catch (ArgumentException) { check(true, "拒绝不支持的调试地址或凭据"); }
+        }
+
+        using var lifetime = new CancellationTokenSource();
+        var ctx = new WorkerRunContext(new() { LinkedCts = lifetime });
+        var page = ActionStub.Create<IPage>();
+        ActionStub.Of(page).Url = "https://example.test/";
+        ctx.SetActivePage(page, Stub.Create<ICDPSession>());
+        var second = new TestStrategy(() => throw new Exception("Second strategy must not run"));
+        var dispatcher = new LandingPageStrategyDispatcher([new TestStrategy(() => Task.FromResult(FlowControl.EndTask)), second]);
+        var result = await dispatcher.DispatchWithResultAsync(ctx, default);
+        check(result is { Flow: FlowControl.EndTask, Status: LandingStatus.Completed, LastClick: null },
+            "策略执行、流程结束与动作成功独立，匹配后不再执行第二个策略");
+        dispatcher = new LandingPageStrategyDispatcher([new TestStrategy(() => throw new TimeoutException()), second]);
+        result = await dispatcher.DispatchWithResultAsync(ctx, default);
+        check(result is { Flow: FlowControl.Continue, Status: LandingStatus.Skipped },
+            "可选策略超时保留 Continue 且不触发默认策略");
+        var newPage = ActionStub.Create<IPage>();
+        ctx.SetActivePage(newPage, Stub.Create<ICDPSession>());
+        check(ReferenceEquals(ctx.Operator.Page, newPage), "页面操作使用新绑定");
+        var previous = ctx.Visit;
+        ctx.CurrentVisitReady = ctx.PageTriggerClick = ctx.AdHit = true;
+        ctx.CompleteCurrentVisit();
+        ctx.CompleteCurrentVisit();
+        ctx.ResetPerPvState();
+        check(previous.CurrentVisitReady && !ctx.Visit.CurrentVisitReady && !ctx.Visit.PageTriggerClick &&
+              ctx.AdHit && ctx.CompletedPvs == 1 && ctx.CompletedClickPvs == 1,
+              "访问状态每轮独立，跨轮命中和一次性结算保留");
+        lifetime.Cancel();
+        try { await ctx.Operator.DelayAsync(20, 30); throw new Exception("Cancellation swallowed"); }
+        catch (OperationCanceledException) { check(true, "无参令牌的页面操作使用任务生命周期"); }
+        try { await dispatcher.DispatchAsync(ctx, default); throw new Exception("Cancellation swallowed"); }
+        catch (OperationCanceledException) { check(true, "策略分派传播执行取消"); }
+    }
+
+    private sealed class TestStrategy(Func<Task<FlowControl>> run) : ILandingPageStrategy
+    {
+        public bool CanHandle(string url) => true;
+        public Task<FlowControl> HandleAsync(WorkerRunContext ctx, CancellationToken token) => run();
+    }
+
+    internal static async Task RunBrowserAsync(string executable)
+    {
+        if (!File.Exists(executable)) throw new FileNotFoundException(executable);
+        var settings = new AppSettings { IpTtl = 180, KernelVersion = Directory.GetParent(executable)!.Name };
+        await using var provider = new PlaywrightProvider();
+        await using var processes = new ChromiumSessionManager();
+        var adapter = new FullPageFlowDiagnostics.ExecutableOverrideProcesses(processes, Path.GetFullPath(executable));
+        await using var runtime = new BrowserRuntimeManager(provider, adapter, new(1, 1));
+        // 首个模拟站点准备就绪后取消，随后在同一运行时重新开始调试。
+        using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+        {
+            var worker = new TaskWorkerService(provider, null!, processes, null!, null!, settings, runtime);
+            bool prepared = false;
+            worker.OnLogEventHandler += (_, e) =>
+            {
+                if (!e.Message.Contains("本地模拟页面已启用")) return;
+                prepared = true;
+                stop.Cancel();
+            };
+            var request = new PageDebugRequest(PageDebugMode.Strategy, "", SampleSite.BaiduB2B, settings.KernelVersion, 0, false);
+            var result = await worker.DebugPageAsync($"debug-stop-{Guid.NewGuid():N}", request, stop.Token);
+            if (!prepared || result.Status != QTP.Common.Models.WorkerExecutionStatus.Canceled || result.BrowserReclaim?.ExitConfirmed != true)
+                throw new Exception($"Debug cancel failed: {result.Status}, {result.FailureReason}");
+            Console.WriteLine("PASS debug cancel, browser reclaimed");
+        }
+        foreach (var mode in new[] { PageDebugMode.Strategy, PageDebugMode.FullFlow })
+        {
+            // 不提供统计和业务服务，越界访问将使测试失败。
+            var worker = new TaskWorkerService(provider, null!, processes, null!, null!, settings, runtime);
+            int events = 0;
+            worker.OnStateChangedEventHandler += (_, _) => Interlocked.Increment(ref events);
+            worker.OnTaskAdWordEventHandler += (_, _) => Interlocked.Increment(ref events);
+            worker.OnLogEventHandler += (_, e) => Console.WriteLine(e.Message);
+            var site = mode == PageDebugMode.Strategy ? SampleSite.Ali1688 : SampleSite.BaiduB2B;
+            var request = new PageDebugRequest(mode, "ignored", site, settings.KernelVersion, 0, false);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(190));
+            var result = await worker.DebugPageAsync($"debug-test-{Guid.NewGuid():N}", request, deadline.Token);
+            if (events != 0 || !result.IsSuccess || result.BrowserReclaim?.ExitConfirmed != true)
+                throw new Exception($"{mode} events={events} status={result.Status} failure={result.FailureReason}");
+            Console.WriteLine($"PASS {mode} local pages, no business events, browser reclaimed");
+        }
+    }
+}

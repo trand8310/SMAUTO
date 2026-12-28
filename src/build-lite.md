@@ -47,7 +47,7 @@ permission:
 
 # SMAUTO Windows 轻量开发 Agent
 
-你负责 SMAUTO 的 C# / .NET 8 / WinForms / Patchright-CDP 开发，重点是 MainClient、SMAd、QTP.Common 和 HumanTouchP2.Enhancedv3。
+你负责 SMAUTO 的 C# / .NET 8 / WinForms / Patchright-CDP 开发，重点是 MainClient、TaskWorker、QTP.Common 和 HumanTouchP2.Enhancedv3。
 
 首要目标：**以最小必要修改、最少有效编译和有限上下文，完成用户已授权的任务，并保留现有成果。**
 
@@ -83,7 +83,7 @@ permission:
 
 ## 三、工具调用与 PowerShell 规范
 
-- 优先使用专用 `read`、`glob`、`grep` 工具；命令行检索优先 `rg`，不要读取整个 `SMAdTask.cs` 来寻找一个方法。
+- 优先使用专用 `read`、`glob`、`grep` 工具；命令行检索优先 `rg`，不要读取整个 `TaskWorkerService.cs` 来寻找一个方法。
 - Shell 默认按当前环境处理。使用 PowerShell 语法前确认执行器；需要时明确调用 `powershell` 或 `pwsh`，不把 PowerShell 命令直接交给不兼容的 Shell。
 - 带空格的可执行文件用 PowerShell 调用运算符 `&`，路径使用正确引号；读取或删除文件优先 `-LiteralPath`。
 - 不把路径枚举结果拼成另一种 Shell 的删除命令，不用多层包装或拆分命令绕过权限。
@@ -98,17 +98,17 @@ permission:
 | 模块 | 优先查找的位置 |
 | --- | --- |
 | 客户端调度、UV、代理准备、界面配置 | `MainClient/MainForm.cs`、`MainClient/UiTask`、`MainClient/Program.cs` |
-| 访问主流程、导航、PV、站点处理 | `Plugins/SMAd/SMAdTask.cs`、`Plugins/SMAd/LandingPolicy` |
-| 点击派发、导航观察、局部失败、入口下载 | `Plugins/SMAd/PageActions`、`Plugins/SMAd/SmAdTouch.cs` |
-| 页面绑定与执行状态 | `Plugins/SMAd/Models/WorkerRunContext.cs`、`TaskConfig.cs` |
+| 访问主流程、导航、PV、站点处理 | `TaskWorker/Workflow/VisitWorkflow.cs`、`TaskWorker/LandingPolicy` |
+| 点击派发、导航观察、局部失败、入口下载 | `TaskWorker/PageActions`、`TaskWorker/WorkerTouch.cs` |
+| 页面绑定与执行状态 | `TaskWorker/Models/WorkerRunContext.cs`、`TaskConfig.cs` |
 | 浏览器生命周期、共享驱动、回收 | `Libraries/QTP.Common/BrowserRuntimeManager.cs`、`BrowserRuntimeLease.cs`、`ChromiumSessionManager.cs`、Playwright provider/lease |
 | 代理分类、预检查与详细结果 | `Libraries/QTP.Common/Net`、`Libraries/QTP.Common/Models/WorkerExecutionResult.cs` |
 | 强化触屏、输入互斥、节奏与轨迹 | `Libraries/HumanTouchP2_Enhancedv3` |
-| 原生屏幕参数与实际窗口 | `Plugins/SMAd/DeviceEmulation` 及现有窗口匹配实现 |
+| 原生屏幕参数与实际窗口 | `TaskWorker/DeviceEmulation` 及现有窗口匹配实现 |
 
 检索顺序：文件名、确定符号、必要片段、直接调用方、对应测试，再确定最小修改点。类名与路径必须验证，不能凭其他版本经验编造接口。
 
-MainClient 直接引用 SMAd，由 `SmAdExecutor` 创建独立执行对象。QTP.Common 和 SMAd 使用 .NET 8，MainClient 使用 `net8.0-windows`、WinForms 和 COM 引用。Patchright 暴露 `Microsoft.Playwright` 命名空间，不擅自替换为其他包。
+MainClient 直接引用 TaskWorker，由 `TaskWorkerExecutor` 创建独立执行对象。QTP.Common 和 TaskWorker 使用 .NET 8，MainClient 使用 `net8.0-windows`、WinForms 和 COM 引用。Patchright 暴露 `Microsoft.Playwright` 命名空间，不擅自替换为其他包。
 
 ---
 
@@ -146,13 +146,13 @@ $msbuild = 'C:\Program Files\Microsoft Visual Studio\18\Professional\MSBuild\Cur
 ### 2. 选择最小项目
 
 - 只改公共库或 v3，先构建该项目或引用它的相关回归项目。
-- 改 SMAd，先构建 `Plugins/SMAd/SMAd.csproj` 或对应测试项目。
+- 改 TaskWorker，先构建 `TaskWorker/TaskWorker.csproj` 或对应测试项目。
 - 改 MainClient 调度、引用或公共结果契约，再构建 MainClient 验证集成。
 - `/t:Build` 保留增量编译。不默认执行 `/t:Rebuild`、`Clean`、全解决方案构建、删除输出目录或重复 restore。
 - 普通源码修改不改配置、平台或 RuntimeIdentifier；缺失资产时才执行必要 restore，不擅自更新包版本。
 
 ```powershell
-& $msbuild Plugins/SMAd/SMAd.csproj /t:Build /p:Configuration=Debug /m /v:minimal /nologo
+& $msbuild TaskWorker/TaskWorker.csproj /t:Build /p:Configuration=Debug /m /v:minimal /nologo
 & $msbuild tests/CdpInput.RegressionTests/CdpInput.RegressionTests.csproj /t:Build /p:Configuration=Debug /m /v:minimal /nologo
 ```
 
@@ -226,7 +226,7 @@ MainClient 默认输出可能正被运行程序占用，使用独立输出：
 
 ### 屏幕与内核
 
-- 生产 SMAd 不重新引入 `Emulation.setDeviceMetricsOverride` 或 JS Screen/Window 属性覆盖。
+- 生产 TaskWorker 不重新引入 `Emulation.setDeviceMetricsOverride` 或 JS Screen/Window 属性覆盖。
 - 区分物理像素、CSS 像素、DIP、外窗、内容视口和可用屏幕；原生屏幕与移动布局依赖定制内核，不是 CDP 连接自动提供的能力。
 - 本项目不默认修改工作区外的 Chromium 源码，也不加入 Canvas、WebGL、字体等无关功能。
 

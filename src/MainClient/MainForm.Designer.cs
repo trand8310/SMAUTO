@@ -28,7 +28,6 @@
         /// </summary>
         private void InitializeComponent()
         {
-            comboBox_QTPName = new ComboBox();
             label6 = new Label();
             label8 = new Label();
             label7 = new Label();
@@ -68,7 +67,6 @@
             toolStripStatusLabel5 = new ToolStripStatusLabel();
             toolStripStatusLabel6 = new ToolStripStatusLabel();
             toolStripProgressBarDownload = new ToolStripProgressBar();
-            label25 = new Label();
             tabControl1 = new TabControl();
             tabPage1 = new TabPage();
             label17 = new Label();
@@ -160,16 +158,6 @@
             ((System.ComponentModel.ISupportInitialize)numericUpDown_PageLoadingTimeout).BeginInit();
             groupBox9.SuspendLayout();
             SuspendLayout();
-            // 
-            // comboBox_QTPName
-            // 
-            comboBox_QTPName.DropDownStyle = ComboBoxStyle.DropDownList;
-            comboBox_QTPName.FormattingEnabled = true;
-            comboBox_QTPName.Location = new Point(655, 124);
-            comboBox_QTPName.Margin = new Padding(5, 2, 5, 2);
-            comboBox_QTPName.Name = "comboBox_QTPName";
-            comboBox_QTPName.Size = new Size(141, 32);
-            comboBox_QTPName.TabIndex = 95;
             // 
             // label6
             // 
@@ -409,7 +397,7 @@
             textBox_TaskName.Location = new Point(155, 125);
             textBox_TaskName.Margin = new Padding(7, 6, 7, 6);
             textBox_TaskName.Name = "textBox_TaskName";
-            textBox_TaskName.Size = new Size(108, 30);
+            textBox_TaskName.Size = new Size(641, 30);
             textBox_TaskName.TabIndex = 2;
             // 
             // label3
@@ -547,16 +535,6 @@
             toolStripProgressBarDownload.Size = new Size(183, 23);
             toolStripProgressBarDownload.Visible = false;
             // 
-            // label25
-            // 
-            label25.AutoSize = true;
-            label25.Location = new Point(556, 130);
-            label25.Margin = new Padding(7, 0, 7, 0);
-            label25.Name = "label25";
-            label25.Size = new Size(90, 24);
-            label25.TabIndex = 96;
-            label25.Text = "任务DLLs:";
-            // 
             // tabControl1
             // 
             tabControl1.Controls.Add(tabPage1);
@@ -638,12 +616,10 @@
             tabPage1.Controls.Add(groupBox9);
             tabPage1.Controls.Add(label100);
             tabPage1.Controls.Add(textBox_TaskApiUrl);
-            tabPage1.Controls.Add(label25);
             tabPage1.Controls.Add(numericUpDown_MainResetTimeout);
             tabPage1.Controls.Add(label26);
             tabPage1.Controls.Add(buttonClear);
             tabPage1.Controls.Add(label18);
-            tabPage1.Controls.Add(comboBox_QTPName);
             tabPage1.Controls.Add(numericUpDown_FetchTaskInterval);
             tabPage1.Controls.Add(label2);
             tabPage1.Controls.Add(label3);
@@ -1474,8 +1450,6 @@
         private ToolStripStatusLabel toolStripStatusLabel6;
         private Label label16;
         private NumericUpDown numericUpDown_PageLoadingTimeout;
-        private ComboBox comboBox_QTPName;
-        private Label label25;
         private TabControl tabControl1;
         private TabPage tabPage1;
         private GroupBox groupBox9;
