@@ -39,11 +39,36 @@ public sealed class PageActionExecutor
         IPage? popup = null;
         int downloaded = 0;
         int navigated = 0;
+        int notifiedNavigation = 0;
+        bool IsValidDestinationUrl(string? candidateUrl) =>
+            !string.IsNullOrWhiteSpace(candidateUrl) &&
+            !string.Equals(candidateUrl, "about:blank", StringComparison.OrdinalIgnoreCase) &&
+            !candidateUrl.StartsWith("chrome-error://", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(candidateUrl, before, StringComparison.Ordinal);
+        void TryNotifyNavigation(IPage destPage, string? observedUrl = null)
+        {
+            if (navigationObserved == null) return;
+            var urlToCheck = observedUrl ?? (destPage.IsClosed ? null : destPage.Url);
+            if (!IsValidDestinationUrl(urlToCheck)) return;
+            if (Interlocked.Exchange(ref notifiedNavigation, 1) == 0)
+                navigationObserved.Invoke(destPage);
+        }
         QTP.Common.BrowserLifecycleLog.Write(_ctx.Config.UniqueId, "page.action_begin", "PageActionExecutor.ExecuteAsync", "准备执行页面动作，等待输入协调",
             new { stage = _ctx.LifecycleStage, intent, url = before, timeoutMs });
-        EventHandler<IPage> onPopup = (_, page) => Interlocked.CompareExchange(ref popup, page, null);
+        EventHandler<IPage> onPopup = (_, page) =>
+        {
+            if (Interlocked.CompareExchange(ref popup, page, null) == null && !page.IsClosed)
+                TryNotifyNavigation(page);
+        };
         EventHandler<IDownload> onDownload = (_, _) => Interlocked.Exchange(ref downloaded, 1);
-        EventHandler<IFrame> onNavigation = (_, frame) => { if (ReferenceEquals(frame, captured.Page.MainFrame)) Interlocked.Exchange(ref navigated, 1); };
+        EventHandler<IFrame> onNavigation = (_, frame) =>
+        {
+            if (ReferenceEquals(frame, captured.Page.MainFrame))
+            {
+                Interlocked.Exchange(ref navigated, 1);
+                TryNotifyNavigation(captured.Page, frame.Url);
+            }
+        };
         try
         {
             // Queueing behind another action's reading pause is not a navigation timeout.
@@ -67,15 +92,9 @@ public sealed class PageActionExecutor
                 if (newPage != null)
                 {
                     changed = true;
-                    bool popupUrlObserved = !string.IsNullOrWhiteSpace(newPage.Url) && newPage.Url != "about:blank" && newPage.Url != before;
-                    if (popupUrlObserved)
-                        navigationObserved?.Invoke(newPage);
+                    TryNotifyNavigation(newPage);
                     try { await WaitReadyAsync(newPage, ct); }
-                    finally
-                    {
-                        if (!popupUrlObserved && !newPage.IsClosed && !string.IsNullOrWhiteSpace(newPage.Url) && newPage.Url != "about:blank" && newPage.Url != before)
-                            navigationObserved?.Invoke(newPage);
-                    }
+                    finally { TryNotifyNavigation(newPage); }
                     if (_ctx.PageHttpStatuses.TryGetValue(newPage, out var popupStatus) && popupStatus >= 400)
                         return result = ClickResult.Fail($"Destination HTTP {popupStatus}", sent);
                     if (expectedEffect != null) await WaitExpectedAsync(newPage, expectedEffect, ct);
@@ -92,9 +111,9 @@ public sealed class PageActionExecutor
                 if (!captured.Page.IsClosed && (Volatile.Read(ref navigated) != 0 || !string.Equals(captured.Page.Url, before, StringComparison.Ordinal)))
                 {
                     changed = true;
-                    if (!string.Equals(captured.Page.Url, before, StringComparison.Ordinal))
-                        navigationObserved?.Invoke(captured.Page);
-                    await WaitReadyAsync(captured.Page, ct);
+                    TryNotifyNavigation(captured.Page);
+                    try { await WaitReadyAsync(captured.Page, ct); }
+                    finally { TryNotifyNavigation(captured.Page); }
                     if (_ctx.PageHttpStatuses.TryGetValue(captured.Page, out var status) && status >= 400)
                         return result = ClickResult.Fail($"Destination HTTP {status}", sent);
                     if (expectedEffect != null) await WaitExpectedAsync(captured.Page, expectedEffect, ct);
@@ -114,6 +133,12 @@ public sealed class PageActionExecutor
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && !_ctx.Config.LinkedCts.IsCancellationRequested)
         {
+            if (sent)
+            {
+                var p = Volatile.Read(ref popup);
+                if (p != null) TryNotifyNavigation(p);
+                else TryNotifyNavigation(captured.Page);
+            }
             return result = changed ? ClickResult.Fail("Destination did not become ready", sent) : sent ? ClickResult.NoNavigation("No expected effect before deadline") : ClickResult.Fail("Action deadline exceeded");
         }
         catch (OperationCanceledException)
