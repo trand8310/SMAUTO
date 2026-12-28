@@ -71,7 +71,9 @@ namespace HumanTouchP3.Input
             => TouchDeviceProfiles.Resolve(brand, model);
 
         /// <summary>
-        /// 适合 Windows Chromium + CDP 的默认配置。
+        /// 适合 Windows Chromium + CDP 的默认配置：
+        /// 控制在 38~56Hz（约 18~26ms/帧，单次滑动约 14~28 点），兼顾真机滑动曲线顺滑度，
+        /// 同时避免多并发下同步 CDP touchMove 往返积压导致渲染主线程 5s ACK 超时。
         /// </summary>
         public static TouchDeviceProfile ConservativeDesktopEmulation() => new()
         {
@@ -79,8 +81,8 @@ namespace HumanTouchP3.Input
             Brand = "Generic",
             Model = "Desktop-CDP",
             Source = TouchDeviceProfileSource.DesktopCdp,
-            MinSamplingHz = 60,
-            MaxSamplingHz = 90,
+            MinSamplingHz = 38,
+            MaxSamplingHz = 56,
             SamplingJitterRatio = 0.045,
             SamplingAutocorrelation = 0.52,
             CoalescedSampleChance = 0.015,

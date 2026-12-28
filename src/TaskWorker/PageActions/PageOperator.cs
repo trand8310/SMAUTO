@@ -68,9 +68,9 @@ namespace TaskWorker.PageActions
 
         internal ClickResult? LastClick { get; private set; }
         public Task<ClickResult> ClickAsync(ILocator target) => ClickAsync(target, Lifetime);
-        public async Task<ClickResult> ClickAsync(ILocator target, CancellationToken token, Action<IPage>? navigationObserved = null)
+        public async Task<ClickResult> ClickAsync(ILocator target, CancellationToken token, Action<IPage>? navigationObserved = null, int timeoutMs = 10000)
             => LastClick = await Actions.ExecuteAsync("Navigate", (b, ct) => _ctx.human.Engine.TapAsync(b.Page, b.Session, target,
-                cancellationToken: ct), ActivateAsync, token, navigationObserved: navigationObserved);
+                cancellationToken: ct), ActivateAsync, token, timeoutMs: timeoutMs, navigationObserved: navigationObserved);
 
         public async Task<ClickResult> ClickAsync(IElementHandle target, CancellationToken token)
             => LastClick = await Actions.ExecuteAsync("Navigate", (b, ct) => _ctx.human.Engine.TapAsync(b.Page, b.Session, target,

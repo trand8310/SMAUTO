@@ -54,11 +54,17 @@ namespace TaskWorker.Workflow
             bool? hasVerticalScroll = await TaskWorker.PageActions.EntryScrollProbe.HasScrollSpaceAsync(ctx.Page!, token);
             var canSwipe = hasVerticalScroll != false;
 
-            if (canSwipe && ctx.JumpClick && ctx.PageTriggerClick)
-            {
-                await ctx.Operator.OptionalAsync("Detail actions", () => TryHandleAllAsync(ctx, token), token);
-            }
             var stay = System.Diagnostics.Stopwatch.StartNew();
+
+            // 刚跳入详情/落地页后先自然停顿 1.2~2.2s（受 SleepMs 上限约束），避开页面 JS 水合抖动期，
+            // 并避免与下方 while 循环紧贴双连滑导致 touchMove 队列阻塞。
+            if (canSwipe && ctx.JumpClick && ctx.PageTriggerClick && ctx.Config.SleepMs >= 1800)
+            {
+                var settleMs = (int)Math.Min(Random.Shared.Next(1200, 2201), Math.Max(0, ctx.Config.SleepMs - stay.ElapsedMilliseconds));
+                if (settleMs > 0)
+                    await Task.Delay(settleMs, token);
+                if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
+            }
 
             ctx.Operator.Log(canSwipe ? "延时停留" : "延时停留(短页无滚动空间，静态自然阅读)");
             var loop = 0;

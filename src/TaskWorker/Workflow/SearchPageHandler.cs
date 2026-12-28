@@ -44,6 +44,7 @@ namespace TaskWorker.Workflow
                 ctx.Operator.Log($"Ad marker check: executionId={ctx.Config.UniqueId}, pv={ctx.PvIndex}, status={detection.Status}, count={detection.Count}, reason={detection.Reason}, previouslyObserved={ctx.EntryAdObserved}");
                 if (detection.Status == TaskWorker.PageActions.SearchAdDetectionStatus.Uncertain)
                 {
+                    await TaskWorker.Diagnostics.NoAdDiagnosticRecorder.RecordAsync(ctx, binding.Page, q, detection, token);
                     ctx.Operator.Log("广告检测未确认，不按无广告处理");
                     return false;
                 }
@@ -54,6 +55,7 @@ namespace TaskWorker.Workflow
 
                 if (ctx.PageAdsCount <= 0)
                 {
+                    await TaskWorker.Diagnostics.NoAdDiagnosticRecorder.RecordAsync(ctx, binding.Page, q, detection, token);
                     ctx.Operator.Log("广告检测完成: 没有广告标记");
                     return true;
                 }
@@ -217,7 +219,14 @@ namespace TaskWorker.Workflow
             {
                 token.ThrowIfCancellationRequested();
 
-                var movement = await ctx.Operator.MoveToAsync(sponsored, 10, token);
+                // 优先将广告标题链接本身移入视口舒适区，避免高卡片居中时标题被顶栏遮挡而退化点中空白缩略图
+                var preferredTitle = sponsored.Locator("a.c-title[data-url^='http'], a.c-title").First;
+                var moveTarget = await preferredTitle.CountAsync() > 0 ? preferredTitle : sponsored;
+                var movement = await ctx.Operator.MoveToAsync(moveTarget, 10, token);
+                if (!movement.Ready && !ReferenceEquals(moveTarget, sponsored))
+                {
+                    movement = await ctx.Operator.MoveToAsync(sponsored, 6, token);
+                }
                 if (!movement.Ready)
                 {
                     ctx.Operator.Log($"广告位移动未就绪: {movement.Status}, {movement.Reason}");
@@ -242,7 +251,7 @@ namespace TaskWorker.Workflow
                 if (string.IsNullOrWhiteSpace(dataUrl))
                     continue;
 
-                var text = await target.InnerTextAsync();
+                var text = (await target.InnerTextAsync()).Trim();
                 var box = await target.BoundingBoxAsync();
 
                 if (box != null)
@@ -258,7 +267,8 @@ namespace TaskWorker.Workflow
                     ctx.PageTriggerClick = true;
                     ctx.AdHit = true;
                 }
-                var click = await ctx.Operator.ClickAsync(target, token, _ => RecordNavigation());
+                // 代理环境下多跳追踪重定向（e.sm.cn -> 广告落地页）偶发耗时 10~15s，给足 16s 导航预算降低误判 NoEffect
+                var click = await ctx.Operator.ClickAsync(target, token, _ => RecordNavigation(), timeoutMs: 16000);
                 if (!click.Attempted)
                     continue;
 
@@ -345,64 +355,97 @@ namespace TaskWorker.Workflow
             token.ThrowIfCancellationRequested();
 
             var alis = sponsored.Locator("a.c-title,a[data-url^='http']");
-            var visible = await PageOperator.GetVisibleElementsAsync(alis);
-            if (visible.Count == 0)
+            int total = await alis.CountAsync();
+            if (total == 0)
                 return null;
 
-            var urls = new List<(ILocator Locator, string Url, bool HasTitleText)>();
-            foreach (var el in visible)
-            {
-                token.ThrowIfCancellationRequested();
+            // 单次只读 DOM 评估：检查真实视口内、未被顶底栏/浮层遮挡(elementFromPoint)、非死链/电话/唤端，
+            // 并按“真实标题(a.c-title) > 带正文链接 > 普通 http 链接”打分，彻底规避点中无跳转的 120x120 装饰图位
+            var evaluated = await alis.EvaluateAllAsync<SponsoredCandidateDto[]>("""
+                elements => {
+                    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+                    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+                    const blockedSchemeRe = /^(tel:|mailto:|sms:|weixin:|wxwork:|mqq:|qq:|alipays:|intent:|market:|tbopen:|openapp\.|wireless1688:|baiduboxapp:)/i;
+                    const deadHrefRe = /^(#|javascript:)/i;
+                    const out = [];
+                    for (let i = 0; i < elements.length; i++) {
+                        const el = elements[i];
+                        if (!el.isConnected) continue;
+                        const s = getComputedStyle(el);
+                        if (s.display === 'none' || s.visibility !== 'visible' || s.pointerEvents === 'none' || Number(s.opacity) <= 0.05) continue;
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 24 || r.height < 16) continue;
+                        if (r.left < 0 || r.right > vw || r.top < 4 || r.bottom > vh - 4) continue;
 
-                var dataUrl = await el.GetAttributeAsync("data-url");
-                if (!string.IsNullOrWhiteSpace(dataUrl))
-                {
-                    var text = string.Empty;
-                    try { text = (await el.InnerTextAsync()).Trim(); } catch { }
-                    urls.Add((el, dataUrl, text.Length >= 4));
+                        const dataUrl = (el.getAttribute('data-url') || '').trim();
+                        if (!dataUrl || blockedSchemeRe.test(dataUrl)) continue;
+                        const href = (el.getAttribute('href') || '').trim();
+                        if (href && blockedSchemeRe.test(href)) continue;
+
+                        // 多点命中测试确认元素真正暴露可点击（不被悬浮顶栏/底栏遮挡）
+                        let hitOk = false;
+                        for (const [rx, ry] of [[0.35, 0.5], [0.5, 0.5], [0.2, 0.5], [0.65, 0.5]]) {
+                            const x = r.left + r.width * rx;
+                            const y = r.top + r.height * ry;
+                            const hit = document.elementFromPoint(x, y);
+                            if (hit && (hit === el || el.contains(hit))) { hitOk = true; break; }
+                        }
+                        if (!hitOk) continue;
+
+                        const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+                        const isTitle = el.classList.contains('c-title');
+                        const hasRealHref = /^https?:\/\//i.test(href) && !deadHrefRe.test(href);
+                        out.push({
+                            index: i,
+                            url: dataUrl,
+                            isTitle,
+                            hasRealHref,
+                            textLen: txt.length
+                        });
+                    }
+                    return out;
                 }
-            }
+                """).WaitAsync(TimeSpan.FromSeconds(3), token);
 
-            if (urls.Count == 0)
+            if (evaluated == null || evaluated.Length == 0)
                 return null;
 
             var exts = new[] { ".apk", ".zip", ".exe", ".7z", ".rar" };
-            var filtered = urls
+            var filtered = evaluated
                 .Where(x => !exts.Any(ext => x.Url.Contains(ext, StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(x => x.HasTitleText)
-                .ThenByDescending(x => x.Url.Length)
                 .ToList();
 
-            if (filtered.Count > 0)
+            if (filtered.Count == 0)
             {
-                // 优先选择带真实标题文案的链接，避免点中无跳转效果的空白 120x120 装饰图位
-                var preferred = filtered.Where(x => x.HasTitleText).ToList();
-                var pool = preferred.Count > 0 ? preferred : filtered;
-                var groups = pool
-                       .GroupBy(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) ? uri.Host : x.Url, StringComparer.OrdinalIgnoreCase)
-                       .OrderByDescending(g => g.Count())
-                       .ToList();
-
-                foreach (var g in groups)
-                {
-                    var list = g.ToList();
-
-                    var uMob = list
-                        .Where(x => x.Url.Contains(".u-mob.", StringComparison.OrdinalIgnoreCase))
-                        .ToList();
-
-                    if (uMob.Count > 0)
-                        return uMob[Random.Shared.Next(uMob.Count)].Locator;
-
-                    if (list.Count > 0)
-                        return list[Random.Shared.Next(list.Count)].Locator;
-                }
+                if (notTriggerDownload)
+                    return null;
+                filtered = evaluated.ToList();
             }
 
-            if (notTriggerDownload)
-                return null;
+            // 优先级：a.c-title（真实广告主标题） > 有真实 http href 且含文案 > 有文案 > 其余兜底
+            var bestTier = filtered.Where(x => x.IsTitle).ToList();
+            if (bestTier.Count == 0)
+                bestTier = filtered.Where(x => x.TextLen >= 4 && x.HasRealHref).ToList();
+            if (bestTier.Count == 0)
+                bestTier = filtered.Where(x => x.TextLen >= 4).ToList();
+            if (bestTier.Count == 0)
+                bestTier = filtered.Where(x => x.HasRealHref).ToList();
+            if (bestTier.Count == 0)
+                bestTier = filtered;
 
-            return urls.OrderByDescending(x => x.HasTitleText).ThenByDescending(x => x.Url.Length).First().Locator;
+            var uMob = bestTier.Where(x => x.Url.Contains(".u-mob.", StringComparison.OrdinalIgnoreCase)).ToList();
+            var pool = uMob.Count > 0 ? uMob : bestTier;
+            var chosen = pool[Random.Shared.Next(pool.Count)];
+            return alis.Nth(chosen.Index);
+        }
+
+        private sealed class SponsoredCandidateDto
+        {
+            public int Index { get; set; }
+            public string Url { get; set; } = string.Empty;
+            public bool IsTitle { get; set; }
+            public bool HasRealHref { get; set; }
+            public int TextLen { get; set; }
         }
         internal async Task<FlowControl> HandleLandingPageAsync(WorkerRunContext ctx, CancellationToken token)
         {

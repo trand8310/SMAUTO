@@ -214,8 +214,12 @@ namespace MainClient
 
         public async Task ReloadWordNames(string category)
         {
-            this.BeginInvoke(() =>
+            if (IsDisposed || !IsHandleCreated)
+                return;
+
+            this.InvokeOnUiThreadIfRequired(() =>
             {
+                if (IsDisposed) return;
                 this.comboBox_DynamicWordName.Items.Clear();
                 this.comboBox_DynamicWordName.Items.Add("不使用采集库");
             });
@@ -230,13 +234,17 @@ namespace MainClient
                 if (response.IsSuccessStatusCode)
                 {
                     var json = JObject.Parse(await response.Content.ReadAsStringAsync());
-                    if (json != null && json.ContainsKey("data"))
+                    var data = json?["data"];
+                    if (data != null)
                     {
-                        foreach (var f in json["data"])
+                        var items = data.Select(f => f?.ToString()).Where(s => !string.IsNullOrEmpty(s)).ToList();
+                        if (!IsDisposed && IsHandleCreated && items.Count > 0)
                         {
-                            this.BeginInvoke(() =>
+                            this.InvokeOnUiThreadIfRequired(() =>
                             {
-                                this.comboBox_DynamicWordName.Items.Add(f.ToString());
+                                if (IsDisposed) return;
+                                foreach (var item in items)
+                                    this.comboBox_DynamicWordName.Items.Add(item!);
                             });
                         }
                     }
@@ -253,7 +261,7 @@ namespace MainClient
             try
             {
                 var versionList = await _fileUpdater.GetLatestFileWithVersionAsync(_appSettings.TaskApiUrl);
-                if (versionList != null && versionList.Success)
+                if (versionList != null && versionList.Success && versionList.Data != null)
                 {
                     result.AddRange(versionList.Data);
                 }
