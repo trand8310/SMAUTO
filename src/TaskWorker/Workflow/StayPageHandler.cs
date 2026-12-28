@@ -49,15 +49,19 @@ namespace TaskWorker.Workflow
                     return FlowControl.Failed;
                 }
             }
-            if (ctx.JumpClick && ctx.PageTriggerClick)
+            // 停留阶段前先探测页面是否存在有效纵向滚动空间：短页/单屏下载页直接静止阅读，避免多余空滑
+            bool? hasVerticalScroll = await TaskWorker.PageActions.EntryScrollProbe.HasScrollSpaceAsync(ctx.Page!, token);
+            var canSwipe = hasVerticalScroll != false;
+
+            if (canSwipe && ctx.JumpClick && ctx.PageTriggerClick)
             {
                 await ctx.Operator.OptionalAsync("Detail actions", () => TryHandleAllAsync(ctx, token), token);
             }
             var stay = System.Diagnostics.Stopwatch.StartNew();
 
-            ctx.Operator.Log("延时停留");
+            ctx.Operator.Log(canSwipe ? "延时停留" : "延时停留(短页无滚动空间，静态自然阅读)");
             var loop = 0;
-            var canSwipe = true;
+            var (pauseMinMs, pauseMaxMs) = GetStayPauseRangeMs(ctx.Page!.Url);
 
             while (stay.ElapsedMilliseconds < Math.Max(0, ctx.Config.SleepMs))
             {
@@ -79,7 +83,7 @@ namespace TaskWorker.Workflow
                     if (!canSwipe) ctx.Operator.Log("停留滑动未完成，本轮剩余时间改为静态阅读");
                 }
                 if (stay.ElapsedMilliseconds >= ctx.Config.SleepMs) break;
-                await Task.Delay((int)Math.Min(Random.Shared.Next(1600, 2401), Math.Max(0, ctx.Config.SleepMs - stay.ElapsedMilliseconds)), token);
+                await Task.Delay((int)Math.Min(Random.Shared.Next(pauseMinMs, pauseMaxMs + 1), Math.Max(0, ctx.Config.SleepMs - stay.ElapsedMilliseconds)), token);
                 if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
             }
 
@@ -87,6 +91,20 @@ namespace TaskWorker.Workflow
             if (ctx.Config.TotalPV > 1 && ctx.JumpClick && !ctx.AdHit)
                 return FlowControl.NextPv;
             return FlowControl.EndTask;
+        }
+
+        private static (int MinMs, int MaxMs) GetStayPauseRangeMs(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return (1600, 2600);
+            var host = uri.Host.ToLowerInvariant();
+            if (host.EndsWith("1688.com", StringComparison.Ordinal) || host == "b2b.baidu.com")
+                return (1900, 3200);
+            if (host.EndsWith("taobao.com", StringComparison.Ordinal) || host.EndsWith("tmall.com", StringComparison.Ordinal))
+                return (1400, 2500);
+            if (host.EndsWith("jd.com", StringComparison.Ordinal))
+                return (1600, 2900);
+            return (1700, 2800);
         }
         private async Task TryHandleAllAsync(WorkerRunContext ctx, CancellationToken token)
         {

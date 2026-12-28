@@ -11,12 +11,15 @@ public enum ScrollVerificationStatus { MovedAndSettled, MovedStillMoving, NoMove
 public sealed class ScrollTargetResolver
 {
     // 全程不向 window/DOM 写入任何自定义属性或 Symbol，通过 Playwright IElementHandle 保持节点级身份识别。
-    private const string FindAtPointScript = @"({x, y}) => {
+    private const string FindAtPointScript = @"({x, y, axis}) => {
         const doc = document.scrollingElement || document.documentElement;
         const can = el => {
             const s = getComputedStyle(el);
-            return (/auto|scroll|overlay/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2) ||
-                   (/auto|scroll|overlay/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2);
+            const canY = /auto|scroll|overlay/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2;
+            const canX = /auto|scroll|overlay/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2;
+            if (axis === 'vertical') return canY;
+            if (axis === 'horizontal') return canX;
+            return canY || canX;
         };
         let el = document.elementFromPoint(x, y);
         while (el && el !== doc && !can(el)) el = el.parentElement;
@@ -54,7 +57,10 @@ public sealed class ScrollTargetResolver
         };
     }";
 
-    public async Task<ScrollTargetState> GetAtPointAsync(IPage page, double x, double y, CancellationToken token = default)
+    public Task<ScrollTargetState> GetAtPointAsync(IPage page, double x, double y, CancellationToken token = default)
+        => GetAtPointAsync(page, x, y, direction: null, token);
+
+    public async Task<ScrollTargetState> GetAtPointAsync(IPage page, double x, double y, HumanSwipeDirection? direction, CancellationToken token = default)
     {
         var frame = page.MainFrame;
         double localX = x, localY = y;
@@ -77,7 +83,13 @@ public sealed class ScrollTargetResolver
             frame = child;
         }
 
-        var jsHandle = await frame.EvaluateHandleAsync(FindAtPointScript, new { x = localX, y = localY })
+        string? axis = direction switch
+        {
+            HumanSwipeDirection.Up or HumanSwipeDirection.Down => "vertical",
+            HumanSwipeDirection.Left or HumanSwipeDirection.Right => "horizontal",
+            _ => null
+        };
+        var jsHandle = await frame.EvaluateHandleAsync(FindAtPointScript, new { x = localX, y = localY, axis })
             .WaitAsync(TimeSpan.FromSeconds(2), token);
         var elHandle = jsHandle.AsElement();
         if (elHandle == null)

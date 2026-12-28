@@ -19,6 +19,8 @@ namespace TaskWorker.LandingPolicy
             new AliLandingPageStrategy(recommendations),
             new BaiduB2BLandingPageStrategy(),
             new BaiduSJHLandingPageStrategy(),
+            new TaobaoLandingPageStrategy(),
+            new JdLandingPageStrategy(),
             new DefaultLandingPageStrategy()
         ]);
 

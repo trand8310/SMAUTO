@@ -25,19 +25,69 @@ namespace TaskWorker.LandingPolicy
             return UrlRegex.IsMatch(url);
         }
 
+        private const string AliOverlayCloseSelector =
+            ".androidOpenModal .closeBtn, .iosOpenModal .closeIcon, .download-bar .close, [class*='openApp'] [class*='close'], [class*='open-app'] [class*='close']";
+
+        private const string AliSafeFilterTabSelector =
+            ".sort-bar [class*='item'], .filter-bar [class*='tab'], [class*='tab-bar'] [class*='tab-item'], .search-filter-tab";
+
+        public enum AliPageKind { SearchOrP4pList, ReFeed, OfferDetail, Other }
+
+        public static AliPageKind ClassifyUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return AliPageKind.Other;
+            var host = uri.Host.ToLowerInvariant();
+            var path = uri.AbsolutePath.ToLowerInvariant();
+            if (host == "re.1688.com") return AliPageKind.ReFeed;
+            if (host.StartsWith("detail.", StringComparison.Ordinal) || path.Contains("/offer/") || path.Contains("/detail"))
+                return AliPageKind.OfferDetail;
+            if (host == "m.1688.com" || host == "m.p4psearch.1688.com" || path.Contains("/page/search") || path.Contains("/list"))
+                return AliPageKind.SearchOrP4pList;
+            return AliPageKind.Other;
+        }
+
         public async Task<FlowControl> HandleAsync(WorkerRunContext ctx, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (ctx.Page == null || ctx.Page.IsClosed || !CanHandle(ctx.Page.Url)) return FlowControl.Continue;
-            await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
-            if (ctx.DebugSession == null && ctx.Page!.Url.Contains("m.1688.com"))
+            await Task.Delay(CommonHelper.RandomRange(800, 1400), token);
+            if (ctx.Page == null || ctx.Page.IsClosed || !CanHandle(ctx.Page.Url)) return FlowControl.Continue;
+
+            AliOverlayGuard.Start(ctx, token);
+            await LandingPageInteractionHelper.TryDismissOverlayAsync(ctx, "1688", AliOverlayCloseSelector, token);
+
+            var pageKind = ClassifyUrl(ctx.Page.Url);
+            if (pageKind == AliPageKind.OfferDetail)
+            {
+                ctx.Operator.Log("1688: 已在商品详情页，按详情精读节奏浏览");
+                await ViewportLandingInteraction.BrowseAsync(ctx, "1688详情", token, LandingBrowseProfile.ProductDetail);
+                return ctx.TriggerDownloadSign > 0 ? FlowControl.EndTask : FlowControl.Continue;
+            }
+
+            if (ctx.DebugSession == null && ctx.Page!.Url.Contains("m.1688.com", StringComparison.OrdinalIgnoreCase))
             {
                 await _recommendations.TryHandle1688RecommendWordsAsync(ctx, token);
             }
             if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
             if (ctx.Page == null || ctx.Page.IsClosed || !CanHandle(ctx.Page.Url)) return FlowControl.Continue;
-            var click = await BrowseAndClickAsync(ctx, "div[class^='offer-item']", token);
-            if (click?.Downloaded == true) return FlowControl.EndTask;
+
+            // 1688 搜索/列表页偶发点击安全排序/筛选标签，模拟 B2B 比价筛选动作
+            if (pageKind == AliPageKind.SearchOrP4pList)
+            {
+                await LandingPageInteractionHelper.TryTapSafeInPageControlAsync(
+                    ctx, "1688", AliSafeFilterTabSelector, "筛选/排序标签", token, chancePercent: 25);
+                if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
+            }
+
+            var browseProfile = pageKind == AliPageKind.ReFeed
+                ? LandingBrowseProfile.TaobaoFeed
+                : LandingBrowseProfile.B2BList;
+            var primarySelector = pageKind == AliPageKind.ReFeed
+                ? null
+                : "div[class^='offer-item'],a[href*='/offer/']";
+
+            var click = await BrowseAndClickAsync(ctx, primarySelector, browseProfile, token);
+            if (click?.Downloaded == true || ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
             if (click?.Navigated == true)
             {
                 if (ctx.Page!.Url.Contains("1688.com") && ctx.Page.Url.Contains("_tmd_") && ctx.Page!.Url.Contains("punish?x5secdata"))
@@ -56,33 +106,37 @@ namespace TaskWorker.LandingPolicy
                     }
                 }
 
-                AliOverlayGuard.Start(ctx, token);
+                await LandingPageInteractionHelper.TryDismissOverlayAsync(ctx, "1688二跳", AliOverlayCloseSelector, token);
 
-                if (ctx.Page.Url.StartsWith("https://re.1688.com/"))
+                if (ctx.Page.Url.StartsWith("https://re.1688.com/", StringComparison.OrdinalIgnoreCase))
                 {
-                    var nextClick = await BrowseAndClickAsync(ctx, null, token);
-                    if (nextClick?.Downloaded == true) return FlowControl.EndTask;
+                    var nextClick = await BrowseAndClickAsync(ctx, null, LandingBrowseProfile.TaobaoFeed, token);
+                    if (nextClick?.Downloaded == true || ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
                 }
-
             }
 
             return FlowControl.Continue;
         }
 
-        private async Task<ClickResult?> BrowseAndClickAsync(WorkerRunContext ctx, string? selector, CancellationToken token)
+        private async Task<ClickResult?> BrowseAndClickAsync(
+            WorkerRunContext ctx,
+            string? selector,
+            LandingBrowseProfile browseProfile,
+            CancellationToken token)
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             var ct = budget.Token;
             try
             {
-                if (!await ViewportLandingInteraction.BrowseAsync(ctx, "1688", token)) return null;
+                if (!await ViewportLandingInteraction.BrowseAsync(ctx, "1688", token, browseProfile)) return null;
                 budget.CancelAfter(5000);
                 var page = ctx.Page!;
                 var initialUrl = page.Url;
                 if (selector == null)
                 {
-                    // 只读扫描视口中心候选句柄（不修改 DOM 属性）
-                    var handles = await CenterClickableFinder.FindCandidatesAsync(page, cancellationToken: ct);
+                    // 只读扫描视口中心候选句柄（不修改 DOM 属性，过滤下载/唤端/登录）
+                    var handles = await CenterClickableFinder.FindCandidatesAsync(
+                        page, cancellationToken: ct, excludeDownloadLinks: true);
                     try
                     {
                         if (handles.Count > 0)
@@ -106,10 +160,11 @@ namespace TaskWorker.LandingPolicy
                     }
                 }
                 var offers = page.Locator(selector ?? "a[href]");
-                var candidates = await ViewportLandingInteraction.GetVisibleCandidateIndicesAsync(offers, ct);
+                var candidates = await ViewportLandingInteraction.GetSafeVisibleCandidateIndicesAsync(
+                    offers, excludeDownload: true, excludeLoginAndAppWake: true, token: ct);
                 if (candidates.Length == 0)
                 {
-                    ctx.Operator.Log("1688: 当前视口没有未被遮挡的候选，继续停留流程");
+                    ctx.Operator.Log("1688: 当前视口没有未被遮挡的安全商品候选，继续停留流程");
                     return null;
                 }
                 var index = candidates[Random.Shared.Next(candidates.Length)];

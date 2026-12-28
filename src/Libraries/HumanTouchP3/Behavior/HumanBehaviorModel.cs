@@ -188,7 +188,9 @@ namespace HumanTouchP3.Input
 
             if (context.IsNearTop && allowBackReview)
             {
-                weights[SwipeIntent.BackReview] *= 0.25;
+                weights[SwipeIntent.BackReview] = context.ScrollTop <= 8
+                    ? 0
+                    : weights[SwipeIntent.BackReview] * 0.25;
             }
 
             if (context.IsNearBottom)

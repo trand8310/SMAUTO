@@ -251,15 +251,20 @@ namespace TaskWorker.LandingPolicy
                 await ctx.Operator.BrowseAsync(3, 8, token);
             }
 
-            var detailLink = ctx.Page!.Locator("a[href]:visible").Filter(new() { Visible = true }).First;
-            if (await detailLink.CountAsync() > 0)
+            if (ctx.TriggerDownloadSign > 0)
+                return;
+
+            var detailLinks = ctx.Page!.Locator("a[href]");
+            var safeDetailIndices = await ViewportLandingInteraction.GetSafeVisibleCandidateIndicesAsync(
+                detailLinks, excludeDownload: true, excludeLoginAndAppWake: true, token: token);
+            if (safeDetailIndices.Length > 0)
             {
+                var detailLink = detailLinks.Nth(safeDetailIndices[Random.Shared.Next(safeDetailIndices.Length)]);
                 await Task.Delay(CommonHelper.RandomRange(1000, 1500), token);
-                if (!(await ctx.Operator.MoveToAsync(detailLink, 10, token)).Ready) return;
-                if (!await PageOperator.IsElementPartiallyVisibleAsync(detailLink))
-                    await WorkerTouch.ScrollFallbackAsync(ctx.Page!, detailLink, token);
 
                 var clickRes = await ctx.Operator.ClickAsync(detailLink, token);
+                if (clickRes.Downloaded || ctx.TriggerDownloadSign > 0)
+                    return;
                 if (clickRes.Navigated)
                 {
                     await ClearPageCloseBtn(ctx.Page!, ctx.CdpSession!);

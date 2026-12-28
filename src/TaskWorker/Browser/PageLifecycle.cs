@@ -188,7 +188,10 @@ namespace TaskWorker.Browser
             page.Download += async (_, download) =>
             {
                 if (ctx.BusinessDownloadsEnabled)
+                {
                     Interlocked.Increment(ref ctx.TriggerDownloadSign);
+                    log($"业务下载触发(已取消落盘): filename={download.SuggestedFilename}, url={download.Url}");
+                }
                 else
                     log($"非业务下载: url={download.Url}, filename={download.SuggestedFilename}，不计入点击下载");
                 try { await download.CancelAsync(); } catch { }

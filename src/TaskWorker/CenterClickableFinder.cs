@@ -19,7 +19,8 @@ namespace TaskWorker
             double yMaxRatio = 0.70,
             int xSteps = 5,
             int ySteps = 5,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool excludeDownloadLinks = false)
         {
             var handles = new List<IElementHandle>();
             if (page == null || page.IsClosed)
@@ -39,7 +40,7 @@ namespace TaskWorker
             var script = BuildFinderScript();
             await using var arrayHandle = await page.EvaluateHandleAsync(
                 script,
-                new object[] { vw, vh, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps })
+                new object[] { vw, vh, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps, excludeDownloadLinks })
                 .WaitAsync(cancellationToken);
 
             var props = await arrayHandle.GetPropertiesAsync().WaitAsync(cancellationToken);
@@ -96,10 +97,12 @@ namespace TaskWorker
             var sb = new StringBuilder();
 
             sb.Append(
-@"([vwArg, vhArg, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps]) => {
+@"([vwArg, vhArg, xMinRatio, xMaxRatio, yMinRatio, yMaxRatio, xSteps, ySteps, excludeDownloadLinks]) => {
     const vw = vwArg > 0 ? vwArg : (window.innerWidth || document.documentElement.clientWidth || 0);
     const vh = vhArg > 0 ? vhArg : (window.innerHeight || document.documentElement.clientHeight || 0);
     if (vw <= 0 || vh <= 0) return [];
+    const downloadTextRe = /(立即下载|安全下载|官方下载|高速下载|极速下载|免费下载|安卓下载|下载app|下载应用|下载游戏|立即安装|点击下载|打开app|打开淘宝|打开京东|打开1688|打开爱采购|去app|立即登录|获取验证码|免费注册)/i;
+    const downloadUrlRe = /(\.apk(\?|$|#)|\.ipa(\?|$|#)|\.exe(\?|$|#)|\.zip(\?|$|#)|\.rar(\?|$|#)|\.7z(\?|$|#)|\/download(\/|\?|$)|appdown|downapk)/i;
 
     function buildPercents(min, max, steps) {
         if (steps <= 1) return [(min + max) / 2];
@@ -322,6 +325,20 @@ namespace TaskWorker
 
         if (hasBlockedOnclick(el))
             return false;
+
+        if (excludeDownloadLinks) {
+            if (el.hasAttribute && el.hasAttribute('download'))
+                return false;
+            if (linkLike && linkLike.hasAttribute && linkLike.hasAttribute('download'))
+                return false;
+            const text = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute ? (el.getAttribute('aria-label') || '') : '')).replace(/\s+/g, ' ').trim();
+            if (text.length <= 40 && downloadTextRe.test(text))
+                return false;
+            const href = (linkLike && linkLike.getAttribute && (linkLike.getAttribute('href') || linkLike.getAttribute('data-url')))
+                || (el.getAttribute && (el.getAttribute('href') || el.getAttribute('data-url'))) || '';
+            if (href && downloadUrlRe.test(String(href).toLowerCase()))
+                return false;
+        }
 
         return true;
     }

@@ -21,7 +21,7 @@ internal static class MovementBrowserChecks
             human.Engine.Rhythm.Enabled = false;
             async Task LoadFixture(string html)
             {
-                await page.GotoAsync("data:text/html;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(html)),
+                await page.GotoAsync("data:text/html;charset=utf-8;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(html)),
                     new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 5000 });
             }
             await LoadFixture("""
@@ -60,7 +60,7 @@ internal static class MovementBrowserChecks
                     <style>body{margin:0;height:2600px}header,footer{position:fixed;left:0;right:0;z-index:10;background:#ddd}
                     header{top:0;height:100px}footer{bottom:0;height:80px}
                     #target{position:absolute;left:70px;top:{{targetTop}}px;width:200px;height:70px}</style>
-                    <header>Search</header><button id="target" onclick="window.clicks++">Target</button><footer>Download</footer>
+                    <header>Search</header><button id="target" onclick="window.clicks=(window.clicks||0)+1;this.dataset.clicks=window.clicks">Target</button><footer>Download</footer>
                     <script>window.clicks=0</script>
                     """);
             }
@@ -71,7 +71,7 @@ internal static class MovementBrowserChecks
             var box = await target.BoundingBoxAsync();
             check(box != null && box.Y + box.Height / 2 >= 176 && box.Y + box.Height / 2 <= 576,
                 "移动结果位于视口舒适区域");
-            check(await human.TapAsync(page, cdp, target) && await page.EvaluateAsync<int>("window.clicks") == 1,
+            check(await human.TapAsync(page, cdp, target) && await target.GetAttributeAsync("data-clicks") == "1",
                 "移到目标后真实触屏点击成功");
 
             await Fixture(740);
@@ -102,7 +102,7 @@ internal static class MovementBrowserChecks
                 #panel{position:absolute;left:0;top:400px;width:350px;height:100px;overflow:hidden}</style>
                 <header>Search</header><footer>Download</footer>
                 <div class="offer-item offer" style="top:20px">Header covered</div>
-                <div class="offer-item offer" style="top:180px" onclick="window.clicks++">Visible</div>
+                <div class="offer-item offer" style="top:180px" onclick="window.clicks=(window.clicks||0)+1;this.dataset.clicks=window.clicks">Visible</div>
                 <div class="offer-item offer" style="top:740px">Footer covered</div>
                 <div class="offer-item offer" style="top:1200px">Offscreen</div>
                 <div id="panel"><div class="offer-item offer" style="top:130px">Clipped</div></div>
@@ -122,7 +122,7 @@ internal static class MovementBrowserChecks
             check(aliIndices.SequenceEqual(new[] { 1 }), "1688 商品卡片使用同一视口筛选，排除遮挡及屏外商品");
             var scrollBeforeTap = await page.EvaluateAsync<double>("scrollY");
             check(await human.TapAsync(page, cdp, page.Locator(".offer").Nth(1)) &&
-                await page.EvaluateAsync<int>("window.clicks") == 1 &&
+                await page.Locator(".offer").Nth(1).GetAttributeAsync("data-clicks") == "1" &&
                 await page.EvaluateAsync<double>("scrollY") == scrollBeforeTap,
                 "当前视口候选直接真实触屏点击，无目标定位滚动");
             await page.EvaluateAsync("() => { const mask=document.createElement('div'); mask.style='position:fixed;inset:0;z-index:999;background:white'; document.body.append(mask); }");
@@ -135,7 +135,7 @@ internal static class MovementBrowserChecks
                 <header>Search</header>
                 <div class="ab-recommend-words" style="display:none"><a class="word" href="#hidden">Hidden first section</a></div>
                 <div class="ab-recommend-words">
-                  <a class="word" href="#visible" style="top:200px" onclick="event.preventDefault();window.clicks++">Visible word</a>
+                  <a class="word" href="#visible" style="top:200px" onclick="event.preventDefault();window.clicks=(window.clicks||0)+1;this.dataset.clicks=window.clicks">Visible word</a>
                   <a class="word" href="#offscreen" style="top:1200px">Offscreen word</a>
                   <a class="word" href="#covered" style="top:20px">Covered word</a>
                 </div><script>window.clicks=0</script>
@@ -146,8 +146,59 @@ internal static class MovementBrowserChecks
             check(wordIndices.SequenceEqual(new[] { 1 }),
                 "推荐词跨多个区域筛选，隐藏首区域不妨碍选择当前可见词");
             check(await human.TapAsync(page, cdp, words.Nth(wordIndices.Single())) &&
-                await page.EvaluateAsync<int>("window.clicks") == 1 && await page.EvaluateAsync<double>("scrollY") == 0,
+                await words.Nth(wordIndices.Single()).GetAttributeAsync("data-clicks") == "1" && await page.EvaluateAsync<double>("scrollY") == 0,
                 "推荐词直接真实触屏点击，不移动寻找屏外词");
+
+            // 验证安全候选过滤排除打开APP、登录及APK下载链接，仅保留正常商品卡片
+            await LoadFixture("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>body{margin:0;padding:12px}a.card{display:block;width:240px;height:48px;margin:12px 0;background:#eef}</style>
+                <a class="card" href="https://item.m.jd.com/1001.html">打开京东APP领券</a>
+                <a class="card" href="https://dl.example.test/app.apk" download>立即下载安卓版</a>
+                <a class="card" href="https://login.m.taobao.com/login.htm">立即登录</a>
+                <a class="card" href="https://item.m.jd.com/1002.html">纯棉透气运动T恤 夏季新款</a>
+                """);
+            var safeFilter = typeof(TaskWorker.LandingPolicy.AliLandingPageStrategy).Assembly
+                .GetType("TaskWorker.LandingPolicy.ViewportLandingInteraction")!.GetMethod(
+                    "GetSafeVisibleCandidateIndicesAsync", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            var safeIndices = await (Task<int[]>)safeFilter.Invoke(null, new object[] {
+                page.Locator("a.card"), true, true, CancellationToken.None })!;
+            check(safeIndices.SequenceEqual(new[] { 3 }),
+                "安全视口筛选自动排除打开APP、APK下载及登录链接，仅保留正常商品");
+
+            // 验证单屏游戏 APP 下载落地页：无滚动空间 + 准确识别为 GameAppDownload + 精准定位主下载 CTA
+            await LoadFixture("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>霸业传奇手游-官方安卓版</title>
+                <style>body{margin:0;padding:16px;font:16px sans-serif}.cta{display:block;width:260px;height:52px;line-height:52px;text-align:center;background:#e43;color:#fff;margin:20px auto}.privacy{display:inline-block;font-size:12px}</style>
+                <h2>霸业传奇 攻速高爆版 开服领礼包</h2>
+                <a id="privacy" class="privacy" href="https://game.example.test/privacy">隐私政策与权限说明</a>
+                <a id="dl-game" class="cta" href="https://game.example.test/pkg/chuanqi.apk" download>官方下载</a>
+                """);
+            var gameHasScroll = await TaskWorker.PageActions.EntryScrollProbe.HasScrollSpaceAsync(page, CancellationToken.None);
+            var gameInspect = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.InspectPageAsync(page, CancellationToken.None);
+            var gameCta = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.FindVisibleDownloadCtaAsync(page, gameInspect.Category, CancellationToken.None);
+            var gameCtaId = gameCta == null ? "" : await gameCta.GetAttributeAsync("id") ?? "";
+            if (gameCta != null) await gameCta.DisposeAsync();
+            check(gameHasScroll == false && gameInspect.Category == TaskWorker.LandingPolicy.LandingPageCategory.GameAppDownload && gameCtaId == "dl-game",
+                "单屏游戏下载落地页识别为无滚动+GameAppDownload，主按钮精准命中官方下载而非隐私政策");
+
+            // 验证金融 APP 下载落地页：准确识别为 FinanceAppDownload，主下载按钮绝不误选验证码/隐私政策
+            await LoadFixture("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>极速钱包-信用借款</title>
+                <style>body{margin:0;padding:16px;font:16px sans-serif}button,a{display:block;width:240px;height:44px;margin:10px auto}</style>
+                <h2>最高可借20万 综合年化利率7.2%起 分期灵活还款</h2>
+                <button id="sms-btn">获取验证码</button>
+                <a id="fin-privacy" href="#p">用户协议与隐私政策</a>
+                <a id="dl-fin" href="https://fin.example.test/download/wallet.apk">安全下载APP</a>
+                """);
+            var finInspect = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.InspectPageAsync(page, CancellationToken.None);
+            var finCta = await TaskWorker.LandingPolicy.AppDownloadLandingClassifier.FindVisibleDownloadCtaAsync(page, finInspect.Category, CancellationToken.None);
+            var finCtaId = finCta == null ? "" : await finCta.GetAttributeAsync("id") ?? "";
+            if (finCta != null) await finCta.DisposeAsync();
+            check(finInspect.Category == TaskWorker.LandingPolicy.LandingPageCategory.FinanceAppDownload && finCtaId == "dl-fin",
+                "金融APP下载落地页识别为FinanceAppDownload，精准定位安全下载APP并避开验证码按钮");
 
             var entryLogs = new System.Collections.Concurrent.ConcurrentQueue<string>();
             await using var entryContext = await browser.NewContextAsync(new() { AcceptDownloads = true });

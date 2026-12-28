@@ -16,6 +16,30 @@ internal static class PageDebugChecks
               worker.MatchStrategy("https://aisite.wejianzhan.com.example.test/") == nameof(DefaultLandingPageStrategy) &&
               worker.MatchStrategy("https://example.test/b2b.baidu.com") == nameof(DefaultLandingPageStrategy),
               "离线策略匹配使用生产注册顺序和默认策略");
+        check(worker.MatchStrategy("https://uland.taobao.com/sem/tbsearch") == nameof(TaobaoLandingPageStrategy) &&
+              worker.MatchStrategy("https://detail.m.tmall.com/item.htm?id=123") == nameof(TaobaoLandingPageStrategy) &&
+              worker.MatchStrategy("https://pro.m.jd.com/mall/active/abc/index.html") == nameof(JdLandingPageStrategy) &&
+              worker.MatchStrategy("https://item.m.jd.com/100012345.html") == nameof(JdLandingPageStrategy) &&
+              worker.MatchStrategy("https://re.1688.com/offer/123.html") == nameof(AliLandingPageStrategy),
+              "淘宝/天猫/京东/1688 分别路由到专属差异化落地页策略");
+        check(AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/page/search.html") == AliLandingPageStrategy.AliPageKind.SearchOrP4pList &&
+              AliLandingPageStrategy.ClassifyUrl("https://re.1688.com/offer/1.html") == AliLandingPageStrategy.AliPageKind.ReFeed &&
+              AliLandingPageStrategy.ClassifyUrl("https://detail.1688.com/offer/1.html") == AliLandingPageStrategy.AliPageKind.OfferDetail &&
+              BaiduB2BLandingPageStrategy.ClassifyUrl("https://b2b.baidu.com/m/aitf/list") == BaiduB2BLandingPageStrategy.B2BPageKind.ListOrAitf &&
+              BaiduB2BLandingPageStrategy.ClassifyUrl("https://b2b.baidu.com/land?productId=1") == BaiduB2BLandingPageStrategy.B2BPageKind.ProductDetail &&
+              BaiduB2BLandingPageStrategy.ClassifyUrl("https://b2b.baidu.com/shop/123") == BaiduB2BLandingPageStrategy.B2BPageKind.Shop &&
+              TaobaoLandingPageStrategy.ClassifyUrl("https://uland.taobao.com/sem/tbsearch") == TaobaoLandingPageStrategy.TaobaoPageKind.UlandFeed &&
+              TaobaoLandingPageStrategy.ClassifyUrl("https://detail.m.tmall.com/item.htm") == TaobaoLandingPageStrategy.TaobaoPageKind.ProductDetail &&
+              TaobaoLandingPageStrategy.ClassifyUrl("https://login.m.taobao.com/login.htm") == TaobaoLandingPageStrategy.TaobaoPageKind.AuthOrBlocked &&
+              JdLandingPageStrategy.ClassifyUrl("https://pro.m.jd.com/mall/active/1/index.html") == JdLandingPageStrategy.JdPageKind.CampaignHall &&
+              JdLandingPageStrategy.ClassifyUrl("https://item.m.jd.com/10001.html") == JdLandingPageStrategy.JdPageKind.ProductDetail &&
+              JdLandingPageStrategy.ClassifyUrl("https://plogin.m.jd.com/login/login") == JdLandingPageStrategy.JdPageKind.AuthOrBlocked,
+              "四大电商/B2B站点按 URL 子形态准确区分列表、会场、详情、店铺与登录页");
+        check(AppDownloadLandingClassifier.Classify("https://game.example.test/cq", "烈焰传奇手游", "攻速版开服礼包 立即下载", true, true).Category == LandingPageCategory.GameAppDownload &&
+              AppDownloadLandingClassifier.Classify("https://loan.example.test/app", "安心借钱", "最高可借20万 综合年化利率7.2% 安全下载APP", true, false).Category == LandingPageCategory.FinanceAppDownload &&
+              AppDownloadLandingClassifier.Classify("https://dl.example.test/tool.apk", "实用工具", "安卓版高速下载", true, true).Category == LandingPageCategory.GeneralAppDownload &&
+              AppDownloadLandingClassifier.Classify("https://news.example.test/post/1", "行业资讯", "本文介绍产品结构与使用指南", false, false).Category == LandingPageCategory.GeneralContent,
+              "游戏APP、金融APP、通用APP下载页与普通内容页分类准确");
         foreach (var url in new[] { "file:///C:/test", "https://user:pass@example.test/" })
         {
             try { worker.MatchStrategy(url); throw new Exception("Invalid URL accepted"); }

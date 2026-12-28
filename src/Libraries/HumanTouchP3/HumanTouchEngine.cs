@@ -74,7 +74,7 @@ namespace HumanTouchP3.Input
                         break;
 
                     if (before != null) { await before.DisposeAsync(); before = null; }
-                    before = await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, cancellationToken);
+                    before = await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, plan.Direction, cancellationToken);
                     bool expectedOk = request.ExpectedScrollElement == null ||
                                       await _scrollResolver.MatchesElementAsync(before, request.ExpectedScrollElement, cancellationToken);
                     if (expectedOk && _scrollResolver.CanScroll(before, plan.Direction))
@@ -91,7 +91,7 @@ namespace HumanTouchP3.Input
 
                 if (request.VerifyScrollChanged)
                 {
-                    before ??= await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, cancellationToken);
+                    before ??= await _scrollResolver.GetAtPointAsync(page, plan.Start.X, plan.Start.Y, plan.Direction, cancellationToken);
                     docBefore = await _scrollResolver.GetDocumentAsync(page, cancellationToken);
                 }
 

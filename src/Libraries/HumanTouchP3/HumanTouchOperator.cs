@@ -153,15 +153,20 @@ namespace HumanTouchP3.Input
                     cdp,
                     cancellationToken);
 
-                if (trace != null)
-                    traces.Add(trace);
+                if (trace == null || !trace.ScrollChanged)
+                {
+                    // 页面无可滚动空间或已滑到位：不再重复尝试滑动，保持自然静止阅读
+                    break;
+                }
+
+                traces.Add(trace);
 
                 if (page.IsClosed)
                     break;
 
                 var delay = _behavior.DecideObserveDelay(
                     Session,
-                    trace?.Intent ?? SwipeIntent.Preview,
+                    trace.Intent,
                     Options.DelayFactor,
                     _lastPageContext);
 
@@ -190,8 +195,19 @@ namespace HumanTouchP3.Input
                     cdp,
                     cancellationToken);
 
-                if (trace != null)
-                    traces.Add(trace);
+                if (trace == null || !trace.ScrollChanged)
+                {
+                    // 无滚动空间或已触底：剩余时间改为自然静止阅读，不再重复空滑
+                    TimeSpan staticRemaining = duration - clock.Elapsed;
+                    if (staticRemaining > TimeSpan.Zero && !page.IsClosed)
+                    {
+                        await Task.Delay(staticRemaining, cancellationToken);
+                        Session.RecordObserve(staticRemaining);
+                    }
+                    break;
+                }
+
+                traces.Add(trace);
 
                 TimeSpan remaining = duration - clock.Elapsed;
                 if (remaining <= TimeSpan.Zero)
@@ -199,7 +215,7 @@ namespace HumanTouchP3.Input
 
                 var delay = _behavior.DecideObserveDelay(
                     Session,
-                    trace?.Intent ?? SwipeIntent.Preview,
+                    trace.Intent,
                     Options.DelayFactor,
                     _lastPageContext);
 

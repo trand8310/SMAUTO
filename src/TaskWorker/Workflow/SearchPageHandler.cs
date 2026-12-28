@@ -234,7 +234,7 @@ namespace TaskWorker.Workflow
 
                 await Task.Delay(CommonHelper.RandomRange(500, 1500), token);
 
-                var target = await PickSponsoredTargetAsync(sponsored, token);
+                var target = await PickSponsoredTargetAsync(sponsored, ctx.Config.NotTriggerDownload, token);
                 if (target == null)
                     continue;
 
@@ -340,7 +340,7 @@ namespace TaskWorker.Workflow
             return scored.OrderBy(x => x.Score).Select(x => x.Locator).ToList();
         }
 
-        private async Task<ILocator?> PickSponsoredTargetAsync(ILocator sponsored, CancellationToken token)
+        private async Task<ILocator?> PickSponsoredTargetAsync(ILocator sponsored, bool notTriggerDownload, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -390,6 +390,9 @@ namespace TaskWorker.Workflow
                         return list[Random.Shared.Next(list.Count)].Locator;
                 }
             }
+
+            if (notTriggerDownload)
+                return null;
 
             return urls.OrderByDescending(x => x.Url.Length).First().Locator;
         }

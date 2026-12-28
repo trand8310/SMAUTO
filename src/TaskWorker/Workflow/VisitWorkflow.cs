@@ -327,9 +327,69 @@ namespace TaskWorker.Workflow
 
         private static async Task RunTestBranchAsync(WorkerRunContext ctx, CancellationToken token)
         {
-            ctx.Operator.Log("测试模式，保留入口页面供检查");
-            await Task.Delay(5000, token);
-            await Task.Delay(TimeSpan.FromSeconds(150), token);
+            ctx.RecordStage("测试模式：首屏观察与自然阅读");
+            ctx.Operator.Log("测试模式启动：首屏观察后执行自然阅读滑动");
+
+            // 1. 首屏自然浏览观察（2.2 ~ 3.8 秒）
+            await Task.Delay(CommonHelper.RandomRange(2200, 3800), token);
+
+            var binding = ctx.ActivePage;
+            if (binding == null || binding.Page.IsClosed)
+                return;
+
+            bool? scrollSpace = await TaskWorker.PageActions.EntryScrollProbe.HasScrollSpaceAsync(binding.Page, token);
+            if (binding != ctx.ActivePage || binding.Page.IsClosed)
+                return;
+
+            if (scrollSpace == false)
+            {
+                ctx.Operator.Log("测试模式：页面无滚动空间，执行静态阅读停留");
+                await Task.Delay(CommonHelper.RandomRange(6000, 10000), token);
+                return;
+            }
+
+            // 2. 模拟真机用户的多轮阅读浏览（含阅读慢滑、微调、偶发回看与停顿）
+            int rounds = CommonHelper.RandomRange(4, 8);
+            int swiped = 0;
+            for (int i = 0; i < rounds; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                ctx.Config.LinkedCts.Token.ThrowIfCancellationRequested();
+                if (!TaskWorker.PageActions.OptionalPageOperation.CanContinue(ctx, token))
+                    break;
+
+                HumanSwipeTrace? trace = null;
+                bool ok = await ctx.Operator.OptionalAsync($"Test read swipe #{i + 1}", async () =>
+                {
+                    var current = ctx.ActivePage;
+                    if (current == null || current.Page.IsClosed)
+                        return;
+                    // 首轮在页顶时直接向下阅读，后续按详情阅读模型自由混合 Reading/Preview/MicroAdjust/偶发 BackReview
+                    trace = i == 0
+                        ? await ctx.human.SwipeByIntentAsync(current.Page, current.Session, SwipeIntent.Reading, token)
+                        : await ctx.human.BrowseDetailOnceAsync(current.Page, current.Session, token);
+                }, token);
+
+                if (ok && trace != null)
+                {
+                    swiped++;
+                    ctx.Operator.Log($"测试模式阅读滑动 {swiped}/{rounds}: intent={trace.Intent}, dir={trace.Direction}, dist={Math.Abs(trace.EndY - trace.StartY):0}px, scrollChanged={trace.ScrollChanged}");
+                }
+
+                // 触底或无更多滚动空间时改为自然停顿并结束循环
+                if (!ok || trace == null || !trace.ScrollChanged)
+                {
+                    ctx.Operator.Log("测试模式：页面已滚动到位，转为静态阅读收尾");
+                    break;
+                }
+
+                // 每轮滑动后的自然阅读停顿（1.8 ~ 3.8 秒）
+                await Task.Delay(CommonHelper.RandomRange(1800, 3800), token);
+            }
+
+            // 3. 阅读结束后自然收尾停留（3 ~ 6 秒）
+            await Task.Delay(CommonHelper.RandomRange(3000, 6000), token);
+            ctx.Operator.Log($"测试模式自然阅读完成（共滑动 {swiped} 次）");
         }
     }
 }
