@@ -349,14 +349,18 @@ namespace TaskWorker.Workflow
             if (visible.Count == 0)
                 return null;
 
-            var urls = new List<(ILocator Locator, string Url)>();
+            var urls = new List<(ILocator Locator, string Url, bool HasTitleText)>();
             foreach (var el in visible)
             {
                 token.ThrowIfCancellationRequested();
 
                 var dataUrl = await el.GetAttributeAsync("data-url");
                 if (!string.IsNullOrWhiteSpace(dataUrl))
-                    urls.Add((el, dataUrl));
+                {
+                    var text = string.Empty;
+                    try { text = (await el.InnerTextAsync()).Trim(); } catch { }
+                    urls.Add((el, dataUrl, text.Length >= 4));
+                }
             }
 
             if (urls.Count == 0)
@@ -365,12 +369,16 @@ namespace TaskWorker.Workflow
             var exts = new[] { ".apk", ".zip", ".exe", ".7z", ".rar" };
             var filtered = urls
                 .Where(x => !exts.Any(ext => x.Url.Contains(ext, StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(x => x.Url.Length)
+                .OrderByDescending(x => x.HasTitleText)
+                .ThenByDescending(x => x.Url.Length)
                 .ToList();
 
             if (filtered.Count > 0)
             {
-                var groups = filtered
+                // 优先选择带真实标题文案的链接，避免点中无跳转效果的空白 120x120 装饰图位
+                var preferred = filtered.Where(x => x.HasTitleText).ToList();
+                var pool = preferred.Count > 0 ? preferred : filtered;
+                var groups = pool
                        .GroupBy(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) ? uri.Host : x.Url, StringComparer.OrdinalIgnoreCase)
                        .OrderByDescending(g => g.Count())
                        .ToList();
@@ -394,7 +402,7 @@ namespace TaskWorker.Workflow
             if (notTriggerDownload)
                 return null;
 
-            return urls.OrderByDescending(x => x.Url.Length).First().Locator;
+            return urls.OrderByDescending(x => x.HasTitleText).ThenByDescending(x => x.Url.Length).First().Locator;
         }
         internal async Task<FlowControl> HandleLandingPageAsync(WorkerRunContext ctx, CancellationToken token)
         {

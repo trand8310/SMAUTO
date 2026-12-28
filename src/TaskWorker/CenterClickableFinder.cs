@@ -101,8 +101,8 @@ namespace TaskWorker
     const vw = vwArg > 0 ? vwArg : (window.innerWidth || document.documentElement.clientWidth || 0);
     const vh = vhArg > 0 ? vhArg : (window.innerHeight || document.documentElement.clientHeight || 0);
     if (vw <= 0 || vh <= 0) return [];
-    const downloadTextRe = /(立即下载|安全下载|官方下载|高速下载|极速下载|免费下载|安卓下载|下载app|下载应用|下载游戏|立即安装|点击下载|打开app|打开淘宝|打开京东|打开1688|打开爱采购|去app|立即登录|获取验证码|免费注册)/i;
-    const downloadUrlRe = /(\.apk(\?|$|#)|\.ipa(\?|$|#)|\.exe(\?|$|#)|\.zip(\?|$|#)|\.rar(\?|$|#)|\.7z(\?|$|#)|\/download(\/|\?|$)|appdown|downapk)/i;
+    const downloadTextRe = /(立即下载|安全下载|官方下载|高速下载|极速下载|免费下载|安卓下载|下载app|下载应用|下载游戏|立即安装|点击下载|打开app|打开淘宝|打开京东|打开1688|打开爱采购|去app|立即登录|获取验证码|免费注册|隐私政策|用户协议|平台服务协议|服务条款|法律声明|营业执照|icp备|公网安备|版权声明)/i;
+    const downloadUrlRe = /(\.apk(\?|$|#)|\.ipa(\?|$|#)|\.exe(\?|$|#)|\.zip(\?|$|#)|\.rar(\?|$|#)|\.7z(\?|$|#)|\/download(\/|\?|$)|appdown|downapk|terms\.alicdn\.com|legal-agreement|beian\.miit\.gov\.cn|\/privacy|\/legal)/i;
 
     function buildPercents(min, max, steps) {
         if (steps <= 1) return [(min + max) / 2];

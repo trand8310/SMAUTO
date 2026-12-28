@@ -254,9 +254,16 @@ namespace TaskWorker.LandingPolicy
             if (ctx.TriggerDownloadSign > 0)
                 return;
 
-            var detailLinks = ctx.Page!.Locator("a[href]");
+            // 优先从店铺商品/offer 卡片中挑选，避免落到页脚协议链接
+            var detailLinks = ctx.Page!.Locator("a[href*='/offer/'],div[class^='offer-item'] a,a[href*='detail.1688.com']");
             var safeDetailIndices = await ViewportLandingInteraction.GetSafeVisibleCandidateIndicesAsync(
                 detailLinks, excludeDownload: true, excludeLoginAndAppWake: true, token: token);
+            if (safeDetailIndices.Length == 0)
+            {
+                detailLinks = ctx.Page!.Locator("a[href]");
+                safeDetailIndices = await ViewportLandingInteraction.GetSafeVisibleCandidateIndicesAsync(
+                    detailLinks, excludeDownload: true, excludeLoginAndAppWake: true, token: token);
+            }
             if (safeDetailIndices.Length > 0)
             {
                 var detailLink = detailLinks.Nth(safeDetailIndices[Random.Shared.Next(safeDetailIndices.Length)]);

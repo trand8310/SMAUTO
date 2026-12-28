@@ -167,6 +167,8 @@ internal static class ViewportLandingInteraction
                 const downloadTextRe = /(立即下载|安全下载|官方下载|高速下载|极速下载|免费下载|安卓下载|下载app|下载应用|下载游戏|立即安装|点击下载|去下载|普通下载|本地下载)/i;
                 const downloadUrlRe = /(\.apk(\?|$|#)|\/download(\/|\?|$)|appdown|downapk|dl\.apk)/i;
                 const appWakeOrLoginRe = /(打开app|打开淘宝|打开天猫|打开京东|打开1688|打开爱采购|去app|app内打开|前往app|立即打开|唤起app|客户端打开|立即登录|登录\/注册|手机号登录|验证码登录|获取验证码|马上登录|免费注册|拨打电话|一键拨打|立即购买|加入购物车|立即抢购|去结算)/i;
+                const legalFooterTextRe = /(隐私政策|用户协议|平台服务协议|服务条款|法律声明|营业执照|icp备|公网安备|版权声明|举报|投诉|权限说明|资质证照|规则中心)/i;
+                const legalFooterUrlRe = /(terms\.alicdn\.com|legal-agreement|beian\.miit\.gov\.cn|beian\.gov\.cn|\/privacy|\/legal|\/agreement|\/license)/i;
 
                 function collectUrlStrings(el) {
                     const out = [];
@@ -186,6 +188,7 @@ internal static class ViewportLandingInteraction
                         for (const s of blockedSchemes) {
                             if (u.startsWith(s) || u.includes(s)) return true;
                         }
+                        if (legalFooterUrlRe.test(u)) return true;
                         if (opts.excludeLoginAndAppWake && (u.includes('openapp') || u.includes('launchapp') || u.includes('deeplink') || u.includes('deep_link') || u.includes('login.m.taobao') || u.includes('havanalogin') || u.includes('plogin.m.jd') || u.includes('passport.'))) {
                             return true;
                         }
@@ -195,6 +198,7 @@ internal static class ViewportLandingInteraction
                     }
                     const text = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
                     const cls = (typeof el.className === 'string' ? el.className : '').toLowerCase();
+                    if (text.length <= 40 && legalFooterTextRe.test(text)) return true;
                     if (opts.excludeLoginAndAppWake) {
                         if (text.length <= 40 && appWakeOrLoginRe.test(text)) return true;
                         if (cls.includes('open-app') || cls.includes('openapp') || cls.includes('wake-app') || cls.includes('call-app')) return true;

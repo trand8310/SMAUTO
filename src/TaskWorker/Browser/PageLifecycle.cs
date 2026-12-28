@@ -236,6 +236,9 @@ namespace TaskWorker.Browser
             try
             {
                 var failure = request.Failure;
+                // 页面自动拉起原生 App 协议（如 wireless1688://、tbopen://、openapp.jdmobile://）在桌面模拟器中必然 ERR_ABORTED，不污染主失败原因
+                if (IsCustomAppSchemeUrl(request.Url) && string.Equals(failure, "net::ERR_ABORTED", StringComparison.OrdinalIgnoreCase))
+                    return;
                 // Explicit proxy failures do not depend on a Frame that may not exist yet for a popup.
                 var proxyEnabled = ctx.Config.TaskArgs.SelectToken("isProxyMode")?.Value<bool>() == true;
                 var explicitProxy = ProxyFailureClassifier.Classify(failure, proxyEnabled, false);
@@ -248,6 +251,16 @@ namespace TaskWorker.Browser
                 if (kind.HasValue) StopForProxyFailure(ctx, kind.Value, $"Proxy {kind}: {failure}, req={request.Url}");
             }
             catch (PlaywrightException ex) { log($"Request failure inspection: {ex.Message}"); }
+        }
+
+        private static bool IsCustomAppSchemeUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return false;
+            return uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps
+                && !string.Equals(uri.Scheme, "about", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(uri.Scheme, "data", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(uri.Scheme, "blob", StringComparison.OrdinalIgnoreCase);
         }
 
         internal void HandleDocumentResponse(WorkerRunContext ctx, IResponse response)

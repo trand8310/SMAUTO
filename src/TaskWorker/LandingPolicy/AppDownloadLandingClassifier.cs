@@ -24,11 +24,11 @@ public sealed record LandingPageInspection(
 public static class AppDownloadLandingClassifier
 {
     private static readonly Regex GameKeywordRegex = new(
-        @"(手游|传奇|仙侠|三国|魔域|棋牌|捕鱼|回合制|放置挂机|开服|礼包码|满v|攻速版|打金|首充|下载游戏|游戏下载|立即试玩|安卓游戏|手机游戏|角色扮演|竞技手游|修仙|挂机版|复古版)",
+        @"(手游|传奇|仙侠|三国|魔域|棋牌|捕鱼|回合制|放置挂机|开服|礼包码|满v|攻速版|打金|首充|下载游戏|游戏下载|立即试玩|安卓游戏|手机游戏|角色扮演|竞技手游|修仙|挂机版|复古版|折扣手游|手游平台|手游盒子|bt手游|0\.1折|0\.05折|游戏充值|变态版|福利手游|游戏盒|千款游戏)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex GameUrlRegex = new(
-        @"(game|sy\.|shouyou|chuanqi|xianxia|qipai|play\.|appgame|gamedown)",
+        @"(game|sy\.|shouyou|chuanqi|xianxia|qipai|play\.|appgame|gamedown|52wan|mygm|gmzhe|wan\.|youxi)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex FinanceKeywordRegex = new(
@@ -89,21 +89,22 @@ public static class AppDownloadLandingClassifier
                     const apkRe = /(\.apk(\?|$|#)|\/download(\/|\?|$)|appdown|downapk)/i;
                     let hasDownloadCta = false;
                     let hasApkLink = false;
-                    const nodes = document.querySelectorAll('a, button, [role="button"], [class*="download"], [class*="down-btn"], [class*="btn"]');
-                    const maxScan = Math.min(nodes.length, 160);
+                    const nodes = document.querySelectorAll('a, button, [role="button"], [class*="download"], [class*="down-btn"], [class*="downbtn"], [class*="bottom-fixed"], [class*="btn"]');
+                    const maxScan = Math.min(nodes.length, 180);
                     for (let i = 0; i < maxScan; i++) {
                         const el = nodes[i];
                         const r = el.getBoundingClientRect();
                         if (r.width < 20 || r.height < 16) continue;
                         const s = getComputedStyle(el);
                         if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) <= 0.05) continue;
-                        const href = (el.getAttribute('href') || el.getAttribute('data-url') || el.getAttribute('data-href') || '').toLowerCase();
+                        const href = (el.getAttribute('href') || el.getAttribute('data-url') || el.getAttribute('data-href') || el.getAttribute('onclick') || '').toLowerCase();
                         if (el.hasAttribute('download') || apkRe.test(href)) {
                             hasApkLink = true;
                             hasDownloadCta = true;
                         }
-                        const txt = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
-                        if (txt.length > 0 && txt.length <= 32 && downloadTextRe.test(txt)) {
+                        const imgAlt = Array.from(el.querySelectorAll('img')).map(im => im.getAttribute('alt') || '').join(' ');
+                        const txt = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + imgAlt).replace(/\s+/g, ' ').trim();
+                        if (txt.length > 0 && txt.length <= 36 && downloadTextRe.test(txt)) {
                             hasDownloadCta = true;
                         }
                         if (hasDownloadCta && hasApkLink) break;
@@ -147,8 +148,8 @@ public static class AppDownloadLandingClassifier
                     const secondaryTextRe = /(下载|安装app|去下载|下载体验)/i;
                     const apkRe = /(\.apk(\?|$|#)|\/download(\/|\?|$)|appdown|downapk)/i;
 
-                    const nodes = document.querySelectorAll('a, button, [role="button"], [class*="download"], [class*="down"], [class*="btn"]');
-                    const maxScan = Math.min(nodes.length, 200);
+                    const nodes = document.querySelectorAll('a, button, [role="button"], [class*="download"], [class*="down"], [class*="bottom-fixed"], [class*="btn"]');
+                    const maxScan = Math.min(nodes.length, 220);
                     let best = null;
                     let bestScore = -1;
 
@@ -164,17 +165,20 @@ public static class AppDownloadLandingClassifier
 
                         const linkLike = el.closest('a, area');
                         const href = ((linkLike && (linkLike.getAttribute('href') || linkLike.getAttribute('data-url')))
-                            || el.getAttribute('href') || el.getAttribute('data-url') || '').trim().toLowerCase();
+                            || el.getAttribute('href') || el.getAttribute('data-url') || el.getAttribute('onclick') || '').trim().toLowerCase();
                         if (href && blockedSchemes.some(sc => href.startsWith(sc))) continue;
 
-                        const txt = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
+                        const imgAlt = Array.from(el.querySelectorAll('img')).map(im => im.getAttribute('alt') || '').join(' ');
+                        const txt = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + imgAlt).replace(/\s+/g, ' ').trim();
                         if (txt.length > 36) continue;
                         if (forbiddenTextRe.test(txt)) continue;
 
+                        const cls = (typeof el.className === 'string' ? el.className : '').toLowerCase();
                         const hasApk = el.hasAttribute('download') || (linkLike && linkLike.hasAttribute('download')) || apkRe.test(href);
                         const isPrimary = primaryTextRe.test(txt);
                         const isSecondary = !isPrimary && secondaryTextRe.test(txt);
-                        if (!hasApk && !isPrimary && !isSecondary) continue;
+                        const isImageDownloadBar = !txt && (cls.includes('download') || cls.includes('down-btn') || cls.includes('downbtn') || (cls.includes('bottom-fixed') && el.querySelector('img')));
+                        if (!hasApk && !isPrimary && !isSecondary && !isImageDownloadBar) continue;
 
                         // 中心 3 点命中检测确保未被其他弹窗遮挡
                         let hitOk = true;

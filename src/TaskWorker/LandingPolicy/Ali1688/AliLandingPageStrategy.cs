@@ -31,7 +31,7 @@ namespace TaskWorker.LandingPolicy
         private const string AliSafeFilterTabSelector =
             ".sort-bar [class*='item'], .filter-bar [class*='tab'], [class*='tab-bar'] [class*='tab-item'], .search-filter-tab";
 
-        public enum AliPageKind { SearchOrP4pList, ReFeed, OfferDetail, Other }
+        public enum AliPageKind { SearchOrP4pList, ReFeed, OfferDetail, Shop, Other }
 
         public static AliPageKind ClassifyUrl(string url)
         {
@@ -39,9 +39,10 @@ namespace TaskWorker.LandingPolicy
             var host = uri.Host.ToLowerInvariant();
             var path = uri.AbsolutePath.ToLowerInvariant();
             if (host == "re.1688.com") return AliPageKind.ReFeed;
+            if (path.Contains("/winport/") || path.Contains("/shop/")) return AliPageKind.Shop;
             if (host.StartsWith("detail.", StringComparison.Ordinal) || path.Contains("/offer/") || path.Contains("/detail"))
                 return AliPageKind.OfferDetail;
-            if (host == "m.1688.com" || host == "m.p4psearch.1688.com" || path.Contains("/page/search") || path.Contains("/list"))
+            if (host == "m.1688.com" || host == "m.p4psearch.1688.com" || path.Contains("/page/search") || path.Contains("/list") || path.Contains("/zw/hamlet"))
                 return AliPageKind.SearchOrP4pList;
             return AliPageKind.Other;
         }
@@ -79,12 +80,18 @@ namespace TaskWorker.LandingPolicy
                 if (ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;
             }
 
-            var browseProfile = pageKind == AliPageKind.ReFeed
-                ? LandingBrowseProfile.TaobaoFeed
-                : LandingBrowseProfile.B2BList;
-            var primarySelector = pageKind == AliPageKind.ReFeed
-                ? null
-                : "div[class^='offer-item'],a[href*='/offer/']";
+            var browseProfile = pageKind switch
+            {
+                AliPageKind.ReFeed => LandingBrowseProfile.TaobaoFeed,
+                AliPageKind.Shop => LandingBrowseProfile.JdList,
+                _ => LandingBrowseProfile.B2BList
+            };
+            var primarySelector = pageKind switch
+            {
+                AliPageKind.ReFeed => null,
+                AliPageKind.Shop => "a[href*='/offer/'],div[class^='offer-item']",
+                _ => "div[class^='offer-item'],a[href*='/offer/']"
+            };
 
             var click = await BrowseAndClickAsync(ctx, primarySelector, browseProfile, token);
             if (click?.Downloaded == true || ctx.TriggerDownloadSign > 0) return FlowControl.EndTask;

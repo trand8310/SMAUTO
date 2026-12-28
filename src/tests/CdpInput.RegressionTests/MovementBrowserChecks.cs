@@ -149,13 +149,14 @@ internal static class MovementBrowserChecks
                 await words.Nth(wordIndices.Single()).GetAttributeAsync("data-clicks") == "1" && await page.EvaluateAsync<double>("scrollY") == 0,
                 "推荐词直接真实触屏点击，不移动寻找屏外词");
 
-            // 验证安全候选过滤排除打开APP、登录及APK下载链接，仅保留正常商品卡片
+            // 验证安全候选过滤排除打开APP、登录、APK下载及页脚协议链接，仅保留正常商品卡片
             await LoadFixture("""
                 <meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>body{margin:0;padding:12px}a.card{display:block;width:240px;height:48px;margin:12px 0;background:#eef}</style>
                 <a class="card" href="https://item.m.jd.com/1001.html">打开京东APP领券</a>
                 <a class="card" href="https://dl.example.test/app.apk" download>立即下载安卓版</a>
                 <a class="card" href="https://login.m.taobao.com/login.htm">立即登录</a>
+                <a class="card" href="https://terms.alicdn.com/legal-agreement/terms/platform_service/123.html">平台服务协议</a>
                 <a class="card" href="https://item.m.jd.com/1002.html">纯棉透气运动T恤 夏季新款</a>
                 """);
             var safeFilter = typeof(TaskWorker.LandingPolicy.AliLandingPageStrategy).Assembly
@@ -163,8 +164,8 @@ internal static class MovementBrowserChecks
                     "GetSafeVisibleCandidateIndicesAsync", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
             var safeIndices = await (Task<int[]>)safeFilter.Invoke(null, new object[] {
                 page.Locator("a.card"), true, true, CancellationToken.None })!;
-            check(safeIndices.SequenceEqual(new[] { 3 }),
-                "安全视口筛选自动排除打开APP、APK下载及登录链接，仅保留正常商品");
+            check(safeIndices.SequenceEqual(new[] { 4 }),
+                "安全视口筛选自动排除打开APP、APK下载、登录及页脚协议链接，仅保留正常商品");
 
             // 验证单屏游戏 APP 下载落地页：无滚动空间 + 准确识别为 GameAppDownload + 精准定位主下载 CTA
             await LoadFixture("""

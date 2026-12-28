@@ -23,6 +23,8 @@ internal static class PageDebugChecks
               worker.MatchStrategy("https://re.1688.com/offer/123.html") == nameof(AliLandingPageStrategy),
               "淘宝/天猫/京东/1688 分别路由到专属差异化落地页策略");
         check(AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/page/search.html") == AliLandingPageStrategy.AliPageKind.SearchOrP4pList &&
+              AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/zw/hamlet.html?scene=8") == AliLandingPageStrategy.AliPageKind.SearchOrP4pList &&
+              AliLandingPageStrategy.ClassifyUrl("https://m.1688.com/winport/b2b-123.html") == AliLandingPageStrategy.AliPageKind.Shop &&
               AliLandingPageStrategy.ClassifyUrl("https://re.1688.com/offer/1.html") == AliLandingPageStrategy.AliPageKind.ReFeed &&
               AliLandingPageStrategy.ClassifyUrl("https://detail.1688.com/offer/1.html") == AliLandingPageStrategy.AliPageKind.OfferDetail &&
               BaiduB2BLandingPageStrategy.ClassifyUrl("https://b2b.baidu.com/m/aitf/list") == BaiduB2BLandingPageStrategy.B2BPageKind.ListOrAitf &&
@@ -36,6 +38,7 @@ internal static class PageDebugChecks
               JdLandingPageStrategy.ClassifyUrl("https://plogin.m.jd.com/login/login") == JdLandingPageStrategy.JdPageKind.AuthOrBlocked,
               "四大电商/B2B站点按 URL 子形态准确区分列表、会场、详情、店铺与登录页");
         check(AppDownloadLandingClassifier.Classify("https://game.example.test/cq", "烈焰传奇手游", "攻速版开服礼包 立即下载", true, true).Category == LandingPageCategory.GameAppDownload &&
+              AppDownloadLandingClassifier.Classify("http://52wan.mygmzhe.cn/001zhe3/", "52玩手游-0.1折扣手游平台-BT手游盒子", "官方下载", true, false).Category == LandingPageCategory.GameAppDownload &&
               AppDownloadLandingClassifier.Classify("https://loan.example.test/app", "安心借钱", "最高可借20万 综合年化利率7.2% 安全下载APP", true, false).Category == LandingPageCategory.FinanceAppDownload &&
               AppDownloadLandingClassifier.Classify("https://dl.example.test/tool.apk", "实用工具", "安卓版高速下载", true, true).Category == LandingPageCategory.GeneralAppDownload &&
               AppDownloadLandingClassifier.Classify("https://news.example.test/post/1", "行业资讯", "本文介绍产品结构与使用指南", false, false).Category == LandingPageCategory.GeneralContent,
