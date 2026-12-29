@@ -10,11 +10,5 @@
     <Compile Update="MainForm.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Update="MainForm.Kernels.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Update="MainForm.PageDebug.cs">
-      <SubType>Form</SubType>
-    </Compile>
   </ItemGroup>
 </Project>

@@ -58,6 +58,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- 主窗体的分部代码共用 MainForm.resx，不单独打开窗体设计器。 -->
+		<Compile Update="MainForm.PageDebug.cs;MainForm.Kernels.cs">
+			<DependentUpon>MainForm.cs</DependentUpon>
+			<SubType>Code</SubType>
+		</Compile>
 		<Compile Update="Properties\Resources.Designer.cs">
 			<DesignTime>True</DesignTime>
 			<AutoGen>True</AutoGen>
@@ -66,9 +71,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<EmbeddedResource Update="MainForm.PageDebug.resx;MainForm.Kernels.resx">
-			<ManifestResourceName>$(RootNamespace).%(Filename)</ManifestResourceName>
-		</EmbeddedResource>
+		<EmbeddedResource Remove="MainForm.PageDebug.resx;MainForm.Kernels.resx" />
 		<EmbeddedResource Update="Properties\Resources.resx">
 			<Generator>PublicResXFileCodeGenerator</Generator>
 			<LastGenOutput>Resources.Designer.cs</LastGenOutput>
