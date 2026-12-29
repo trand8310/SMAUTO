@@ -57,7 +57,8 @@ internal sealed class BrowserVersionForm : Form
         layout.Controls.Add(_options, 0, 0);
         layout.Controls.Add(_hint, 0, 1);
         _mode.SelectedIndexChanged += (_, _) => UpdateHint();
-        UpdateHint();
+        _fallback.SelectedIndexChanged += (_, _) => UpdateHint();
+        _default.SelectedIndexChanged += (_, _) => UpdateHint();
         _grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "启用", FillWeight = 55 });
         foreach (var title in new[] { "版本", "兼容性", "执行", "成功", "失败", "取消", "超时", "完成 PV", "成功率" })
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = title, ReadOnly = true,
@@ -70,7 +71,10 @@ internal sealed class BrowserVersionForm : Form
         _grid.CellValueChanged += (_, e) =>
         {
             if (e.RowIndex >= 0 && e.ColumnIndex == 0 && _grid.Rows[e.RowIndex].Tag is KernelProfile profile)
+            {
                 profile.Enabled = _grid.Rows[e.RowIndex].Cells[0].Value is true;
+                UpdateHint();
+            }
         };
         _grid.ReadOnly = running;
         layout.Controls.Add(_grid, 0, 2);
@@ -133,13 +137,15 @@ internal sealed class BrowserVersionForm : Form
         {
             try
             {
-                _draft.KernelVersion = _default.Text;
-                if (!KernelCatalog.Valid(_draft.KernelVersion)) throw new InvalidOperationException("请选择默认内核。");
+                // 先保存选版偏好。只有启动正式任务时才要求存在可运行的内核。
+                _grid.EndEdit();
                 _draft.KernelSelectionMode = (KernelSelectionMode)_mode.SelectedIndex;
+                _draft.KernelVersion = _default.Text;
+                if (_draft.KernelSelectionMode == KernelSelectionMode.Fixed && !KernelCatalog.Valid(_draft.KernelVersion))
+                    throw new InvalidOperationException("请选择固定内核。");
                 _draft.SkipUnmatchedKernel = _fallback.SelectedIndex == 1;
                 _draft.KernelVersions = _profiles.Values.Where(p => p.Enabled || p.Version == _draft.KernelVersion ||
                     !string.IsNullOrEmpty(p.HeadlessCheck) || !string.IsNullOrEmpty(p.WindowedCheck)).ToList();
-                if (_draft.KernelSelectionMode != KernelSelectionMode.Fixed) _ = new KernelSelector(_draft, _catalog);
                 save(_draft);
                 DialogResult = DialogResult.OK;
             }
@@ -158,13 +164,29 @@ internal sealed class BrowserVersionForm : Form
 
     private void UpdateHint()
     {
-        _fallback.Enabled = _mode.SelectedIndex == (int)KernelSelectionMode.UserAgent;
-        _hint.Text = (KernelSelectionMode)_mode.SelectedIndex switch
+        var mode = (KernelSelectionMode)_mode.SelectedIndex;
+        _fallback.Enabled = mode == KernelSelectionMode.UserAgent;
+        if (mode == KernelSelectionMode.Fixed)
         {
-            KernelSelectionMode.Fixed => "固定使用默认版本，缺失时启动前自动下载。启用和测试状态仅约束多版本模式。",
-            KernelSelectionMode.UserAgent => "按完整版本、同主版本、最近主版本依次匹配，等距选较高版本。iOS 和无法识别的 UA 按未匹配处理。",
-            _ => "按版本从高到低轮询已启用且通过测试的版本。每个 UV 选择一次，所有 PV 共用。"
-        };
+            _hint.Text = "固定使用默认版本，缺失时启动前自动下载。启用和测试状态仅约束多版本模式。";
+            return;
+        }
+
+        var rule = mode == KernelSelectionMode.UserAgent
+            ? "按完整版本、同主版本、最近主版本依次匹配，等距选较高版本。iOS 和无法识别的 UA 按未匹配处理。"
+            : "按版本从高到低轮询。每个 UV 选择一次，所有 PV 共用。";
+        var enabled = _profiles.Values.Where(p => p.Enabled).ToArray();
+        var ready = enabled.Where(p => _catalog.Status(p, _draft.IsHiddenMode) == KernelStatus.Passed).ToArray();
+        string status;
+        if (enabled.Length == 0)
+            status = "可先保存。启动前请勾选要启用的版本，再点击“测试已启用”。";
+        else if (ready.Length == 0)
+            status = "可先保存。启动前请点击“测试已启用”，至少一个内核需通过当前模式测试。";
+        else if (mode == KernelSelectionMode.UserAgent && _fallback.SelectedIndex == 0 && !ready.Any(p => p.Version == _default.Text))
+            status = "可先保存。启动前请将默认版本设为已启用且通过测试的内核，或选择“跳过本次 UV”。";
+        else
+            status = $"已启用 {enabled.Length} 个版本，当前模式可用 {ready.Length} 个。启动时只使用通过测试的内核。";
+        _hint.Text = rule + Environment.NewLine + status;
     }
 
     private void Populate(string[] remote)
@@ -187,6 +209,7 @@ internal sealed class BrowserVersionForm : Form
             UpdateStatus(row, profile);
             if (version == _default.Text) _grid.CurrentCell = row.Cells[1];
         }
+        UpdateHint();
         UpdateStats();
     }
 
@@ -244,6 +267,7 @@ internal sealed class BrowserVersionForm : Form
             _busy = null;
             _close.Text = "关闭";
             _options.Enabled = _actions.Enabled = _grid.Enabled = _close.Enabled = true;
+            UpdateHint();
         }
     }
 
