@@ -74,6 +74,10 @@ namespace MainClient
         /// </summary>
         private int QTPTotalClickthroughCount = 0;
         private long _adPages, _noAdPages, _adClickFailedPages;
+        // 执行级终态计数（每次 TaskWorker 执行 = 每个 UV 一次，可包含 1~3 个 PV）：
+        // 以 ExecuteAsync 返回的最终 WorkerExecutionResult.Status 为准，成功/失败不再依赖进度事件，
+        // 避免浏览器回收未确认、清理失败等把最终结果降级为 Failed 时，成功数量却已提前 +1。
+        private long _successExecutions, _failedExecutions, _finishedExecutions;
 
 
         #endregion
@@ -1856,6 +1860,18 @@ namespace MainClient
             Interlocked.Add(ref _adPages, result.AdPages);
             Interlocked.Add(ref _noAdPages, result.NoAdPages);
             Interlocked.Add(ref _adClickFailedPages, result.AdClickFailedPages);
+            // 成功/失败/完成按本次执行的最终结果统计一次；取消不是成功也不算失败，不计入完成数量。
+            // 成功只表示本次访问流程正常结束（至少完成了一个 PV），不等于命中广告或点击成功。
+            if (result.Status == WorkerExecutionStatus.Succeeded)
+            {
+                Interlocked.Increment(ref _successExecutions);
+                Interlocked.Increment(ref _finishedExecutions);
+            }
+            else if (result.Status == WorkerExecutionStatus.Failed)
+            {
+                Interlocked.Increment(ref _failedExecutions);
+                Interlocked.Increment(ref _finishedExecutions);
+            }
             if (result.ProxyFailure != null)
             {
                 LogWriteLine($"代理无法继续当前任务，停止剩余UV: type={result.ProxyFailure}, reason={result.FailureReason}");
@@ -2069,7 +2085,9 @@ namespace MainClient
                         label6.Text = $"执行数量:{totalStats.Start}";
                         label7.Text = $"曝光数量:{totalStats.DSP}";
                         label8.Text = $"点击数量:{totalStats.Clickthrough}";
-                        label9.Text = $"成功数量:{totalStats.Success}";
+                        label9.Text = $"成功数量:{Interlocked.Read(ref _successExecutions)}";
+                        label10.Text = $"失败数量:{Interlocked.Read(ref _failedExecutions)}";
+                        label11.Text = $"完成数量:{Interlocked.Read(ref _finishedExecutions)}";
                         _adPagesLabel.Text = $"有广告页面:{Interlocked.Read(ref _adPages)}";
                         _noAdPagesLabel.Text = $"无广告页面:{Interlocked.Read(ref _noAdPages)}";
                         _adClickFailedLabel.Text = $"广告点击未命中:{Interlocked.Read(ref _adClickFailedPages)}";

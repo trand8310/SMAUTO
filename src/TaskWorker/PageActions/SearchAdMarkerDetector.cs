@@ -56,7 +56,7 @@ public static class SearchAdMarkerDetector
     }
 
     /// <summary>
-    /// 连续 3 次采样确认页面是“稳定无广告占位页”：readyState=complete、无业务广告标记、无 http data-url 链接、
+    /// 连续 3 次采样确认页面是“稳定无广告占位页”：文档已可交互(非 loading)、无业务广告标记、无 http data-url 链接、
     /// 存在可见“广告/推广”空标签、正文很短、无纵向滚动空间，且签名（正文哈希/正文长度/链接数/图片数/滚动高度）不变。
     /// 只读检测；页面绑定变化、采样期间出现标记或内容变化立即返回 false。
     /// </summary>
@@ -70,9 +70,11 @@ public static class SearchAdMarkerDetector
                 token.ThrowIfCancellationRequested();
                 if (page.IsClosed || !bindingValid()) return false;
                 string url = page.Url;
-                string signature = await page.EvaluateAsync<string>("""
+                var probeTask = page.EvaluateAsync<string>("""
                     () => {
-                        if (document.readyState !== 'complete') return '';
+                        // 长连接/慢资源可能让 readyState 长期停在 interactive，但页面内容已可见且连续稳定；
+                        // 只排除尚在 loading 的文档壳，其余仍由后面的标记/链接/正文/滚动与三次签名一致性共同约束。
+                        if (document.readyState === 'loading') return '';
                         if (document.querySelectorAll("div[ad_dot_url^='http'],div.ad-wolong-container:has(a[data-url^='http'])").length > 0) return '';
                         const dataAnchors = Array.from(document.querySelectorAll('a[data-url]'))
                             .filter(a => /^https?:/i.test((a.getAttribute('data-url') || '').trim()));
@@ -98,7 +100,20 @@ public static class SearchAdMarkerDetector
                         return [location.href, text.length, hash, document.querySelectorAll('a').length,
                             document.querySelectorAll('img').length, scrollHeight].join('|');
                     }
-                    """).WaitAsync(TimeSpan.FromMilliseconds(2000), token);
+                    """);
+                string signature;
+                try
+                {
+                    signature = await probeTask.WaitAsync(TimeSpan.FromMilliseconds(2000), token);
+                }
+                catch
+                {
+                    // WaitAsync 超时/取消不会结束底层 Playwright 任务；导航导致其稍后失败时必须观察异常，避免 UnobservedTaskException。
+                    if (!probeTask.IsCompleted)
+                        _ = probeTask.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    throw;
+                }
                 if (page.IsClosed || !bindingValid() || page.Url != url) return false;
                 if (string.IsNullOrEmpty(signature)) return false;
                 if (previous != null && signature != previous) return false;

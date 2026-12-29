@@ -39,7 +39,7 @@ internal static class NoAdDiagnosticRecorder
             JObject? jsEnv = null;
             try
             {
-                var rawJson = await page.EvaluateAsync<string>("""
+                var probeTask = page.EvaluateAsync<string>("""
                     () => {
                         const gl = (() => {
                             try {
@@ -90,7 +90,19 @@ internal static class NoAdDiagnosticRecorder
                             }
                         });
                     }
-                    """).WaitAsync(TimeSpan.FromMilliseconds(2500), token);
+                    """);
+                string rawJson;
+                try
+                {
+                    rawJson = await probeTask.WaitAsync(TimeSpan.FromMilliseconds(2500), token);
+                }
+                catch
+                {
+                    if (!probeTask.IsCompleted)
+                        _ = probeTask.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    throw;
+                }
                 if (!string.IsNullOrWhiteSpace(rawJson))
                     jsEnv = JObject.Parse(rawJson);
             }
@@ -105,7 +117,7 @@ internal static class NoAdDiagnosticRecorder
 
             var record = new JObject
             {
-                ["timestamp"] = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz"),
+                ["timestamp"] = DiagnosticClock.Timestamp,
                 ["executionId"] = ctx.Config.UniqueId,
                 ["taskId"] = ctx.Config.TaskId,
                 ["pv"] = ctx.PvIndex,
@@ -145,7 +157,7 @@ internal static class NoAdDiagnosticRecorder
 
             var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "no-ad-diagnostics");
             Directory.CreateDirectory(dir);
-            var filePath = Path.Combine(dir, $"no-ad-{DateTime.Now:yyyyMMdd}.jsonl");
+            var filePath = Path.Combine(dir, $"no-ad-{DiagnosticClock.DateStamp}.jsonl");
             var line = record.ToString(Formatting.None) + Environment.NewLine;
             lock (FileLock)
             {

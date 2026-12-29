@@ -43,10 +43,6 @@ public static class RiskChallengeDetector
         "(请完成安全验证|请完成验证|请拖动滑块|向右滑动完成|拖动滑块完成|滑块验证|完成安全验证|安全验证失败|人机验证|访问异常|访问受限|请求过于频繁|操作过于频繁|检测到异常|检测到风险|网络环境存在风险|请先完成验证|请稍后再试|系统繁忙|Access Denied|unusual traffic|Verify you are human|Are you a robot)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Regex WidgetEvidence = new(
-        "滑块|验证|captcha|slider|nc_1|geetest|yidun|baxia|slide",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     /// <summary>基于 URL 的确定性风控页判断，可单独测试。</summary>
     public static string? ClassifyUrl(string? url)
     {
@@ -78,7 +74,14 @@ public static class RiskChallengeDetector
         {
             var widgets = visibleWidgets.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct().Take(6).ToList();
             foreach (var w in widgets) evidence.Add("widget=" + Clip(w, 80));
-            if (widgets.Any(w => WidgetEvidence.IsMatch(w)))
+            // 只采集真正的验证控件（滑块/点选/图形验证/第三方验证 iframe），普通表单里的
+            // input.s-captcha / div.form-captcha（手机短信“获取验证码”）不属于验证挑战。
+            // 纯分析入口再加一层保护：只接受明确的滑块/第三方验证/图形验证控件；
+            // 带“获取验证码/短信验证码/请输入验证码”的普通短信表单控件不计为挑战。
+            var challengeWidgets = widgets.Where(w =>
+                Regex.IsMatch(w, "滑块|geetest|yidun|baxia|nc_1|nc-container|nc_wrapper|nc_iconfont|nc-lang|slider-verify|slide-verify|slideVerify|verify-wrap|verifybox|verify-box|captcha-body|captcha-img|captcha-image|graphic-captcha|iframe\\[src\\*=\"(captcha|verify)|img\\[src\\*=\"captcha|iframe =>|img =>", RegexOptions.IgnoreCase))
+                .ToList();
+            if (challengeWidgets.Count > 0)
                 kind ??= "VisibleCaptchaWidget";
         }
 
@@ -110,7 +113,7 @@ public static class RiskChallengeDetector
         if (page == null || page.IsClosed) return null;
         try
         {
-            var raw = await page.EvaluateAsync<string>("""
+            var probeTask = page.EvaluateAsync<string>("""
                 () => {
                     const txt = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
                     const visible = (el) => {
@@ -124,8 +127,11 @@ public static class RiskChallengeDetector
                     const widgetSelectors = [
                         '#nc_1_n1z', '.btn_slide', '.slidetounlock', '#nc_1_wrapper', '.nc-container', '.nc_wrapper',
                         '.geetest_holder', '.geetest_panel', '.yidun_popup', '.yidun', '.baxia-dialog', '#baxia-dialog-content',
+                        '.nc_iconfont', '.nc-lang-cnt',
                         'iframe[src*="captcha"]', 'iframe[src*="verify"]',
-                        '[id*="captcha" i]', '[class*="captcha" i]', '[class*="slider-verify" i]', '[class*="slide-verify" i]'
+                        'img[src*="captcha" i]', '[class*="slider-verify" i]', '[class*="slide-verify" i]',
+                        '[class*="slideVerify" i]', '.verify-wrap', '.verifybox', '.verify-box',
+                        '.captcha-body', '.captcha-img', '.captcha-image', '[class*="graphic-captcha" i]'
                     ];
                     const widgets = [];
                     let widgetProbeCount = 0;
@@ -229,7 +235,20 @@ public static class RiskChallengeDetector
                         }
                     });
                 }
-                """).WaitAsync(TimeSpan.FromMilliseconds(3500), token);
+                """);
+            string raw;
+            try
+            {
+                raw = await probeTask.WaitAsync(TimeSpan.FromMilliseconds(3500), token);
+            }
+            catch
+            {
+                // 监听被 WaitAsync 放弃的底层任务，避免页面导航/关闭后 Playwright 异常成为 UnobservedTaskException。
+                if (!probeTask.IsCompleted)
+                    _ = probeTask.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                throw;
+            }
             if (string.IsNullOrWhiteSpace(raw)) return null;
             var root = JObject.Parse(raw);
             var url = root.Value<string>("url") ?? page.Url;

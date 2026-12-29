@@ -134,6 +134,9 @@ namespace TaskWorker
                 Status = _browser.Reclaim?.ExitConfirmed == false ? WorkerExecutionStatus.Failed : result.Status,
                 FailureReason = _browser.Reclaim?.ExitConfirmed == false ? result.FailureReason ?? "Browser process exit not confirmed" : result.FailureReason
             };
+            // 非成功执行（失败/取消）写入结构化记录，便于测试后按原因分类、针对性完善。
+            if (finalResult.Status != WorkerExecutionStatus.Succeeded)
+                FailureDiagnosticRecorder.Record(uniqueId, taskArgs, finalResult);
             BrowserLifecycleLog.Write(uniqueId, "worker.result", "TaskWorkerService.ExecuteWorkerWithResultAsync", "执行已结束，记录最终业务结果与关闭原因",
                 new
                 {

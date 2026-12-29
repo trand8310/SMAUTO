@@ -23,7 +23,7 @@ internal static class RiskDiagnosticRecorder
             var env = snapshot.BrowserEnv;
             var record = new JObject
             {
-                ["timestamp"] = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz"),
+                ["timestamp"] = DiagnosticClock.Timestamp,
                 ["executionId"] = ctx.Config.UniqueId,
                 ["taskId"] = ctx.Config.TaskId,
                 ["pv"] = ctx.PvIndex,
@@ -58,7 +58,7 @@ internal static class RiskDiagnosticRecorder
             };
             var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "risk-diagnostics");
             Directory.CreateDirectory(dir);
-            var filePath = Path.Combine(dir, $"risk-{DateTime.Now:yyyyMMdd}.jsonl");
+            var filePath = Path.Combine(dir, $"risk-{DiagnosticClock.DateStamp}.jsonl");
             var line = record.ToString(Formatting.None) + Environment.NewLine;
             lock (FileLock)
             {
