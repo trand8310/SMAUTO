@@ -45,6 +45,32 @@ internal static class KernelChecks
             Install(other);
             try { Install(missing, false); throw new Exception("接受了不完整的内核包"); }
             catch (InvalidDataException) { check(!Directory.Exists(Path.Combine(root, missing)), "解压校验失败不发布残缺版本"); }
+            var replacement = Path.Combine(root, "replacement.zip");
+            using (var zip = ZipFile.Open(replacement, ZipArchiveMode.Create))
+            {
+                using (var file = zip.CreateEntry("chrome.exe").Open()) file.WriteByte(2);
+                using (var file = zip.CreateEntry($"{old}/chrome.dll").Open()) file.WriteByte(3);
+            }
+            var target = Path.Combine(root, old);
+            var previousFile = Path.Combine(target, "old-only.txt");
+            File.WriteAllText(previousFile, "keep");
+            catalog.Install(replacement, old, default);
+            check(File.Exists(previousFile) && File.ReadAllBytes(Path.Combine(target, "chrome.exe"))[0] == 1,
+                "普通安装保留完整的同版本目录");
+            try { catalog.Install(Path.Combine(root, missing + ".zip"), old, default, replaceInstalled: true); throw new Exception("覆盖接受了残缺包"); }
+            catch (InvalidDataException) { check(File.Exists(previousFile), "覆盖包校验失败时保留旧目录"); }
+            try { catalog.Install(replacement, old, new CancellationToken(true), replaceInstalled: true); throw new Exception("未响应取消"); }
+            catch (OperationCanceledException) { check(File.Exists(previousFile), "取消重装不改动已安装版本"); }
+            catalog.Install(replacement, old, default, replaceInstalled: true);
+            check(!File.Exists(previousFile) && File.ReadAllBytes(Path.Combine(target, "chrome.exe"))[0] == 2 &&
+                File.ReadAllBytes(Path.Combine(target, old, "chrome.dll"))[0] == 3,
+                "确认覆盖后整目录切换，新旧内容不混用");
+            var backup = Directory.GetDirectories(root, old + ".backup-*").Single();
+            check(File.Exists(Path.Combine(backup, "old-only.txt")) &&
+                File.ReadAllBytes(Path.Combine(backup, "chrome.exe"))[0] == 1 &&
+                File.ReadAllBytes(Path.Combine(root, other, "chrome.exe"))[0] == 1 &&
+                !Directory.EnumerateDirectories(root, ".install-*").Any(),
+                "重装备份旧目录并清理临时目录，其他版本不变");
             check(catalog.List(settings, [old, missing, "bad"]).SequenceEqual([missing, other, latest, old]),
                 "合并服务器、本地和旧配置并按数字排序");
             check(new KernelSelector(settings, catalog).Choose(OSType.ANDROID, $"Chrome/{other}").Version == old,

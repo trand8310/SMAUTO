@@ -30,7 +30,7 @@ internal sealed class BrowserVersionForm : Form
 
     public BrowserVersionForm(AppSettings settings, KernelCatalog catalog, string[] remote, KernelStatistics statistics,
         bool running, Func<CancellationToken, Task<string[]>> fetch,
-        Func<string, CancellationToken, IProgress<string>?, Task> download,
+        Func<string, CancellationToken, IProgress<string>?, bool, Task> download,
         Func<string, bool, CancellationToken, Task> verify, Action<KernelProfile> saveCheck, Action<AppSettings> save)
     {
         _catalog = catalog;
@@ -88,7 +88,7 @@ internal sealed class BrowserVersionForm : Form
         _actions = Row(refresh, install, test, batch, apply);
         layout.Controls.Add(Row(_actions, _close), 0, 5);
         _options.Enabled = _actions.Enabled = !running;
-        _results.Text = running ? "停止正式任务后可修改配置。" : "按 Ctrl 或 Shift 多选行。测试使用本地 Android 触屏页面，测试结果自动保存。";
+        _results.Text = running ? "停止正式任务后可修改配置。" : "按 Ctrl 或 Shift 多选行。下载已安装版本时会询问是否覆盖。测试使用本地 Android 触屏页面。";
         Populate(remote);
         var timer = new System.Windows.Forms.Timer { Interval = 1500 };
         timer.Tick += (_, _) => UpdateStats();
@@ -102,14 +102,41 @@ internal sealed class BrowserVersionForm : Form
             finally { Populate(remote); }
             _results.Text = "已刷新本地和服务器版本。";
         });
-        install.Click += async (_, _) => await RunAsync(token => ProcessRowsAsync(false, async profile =>
+        install.Click += async (_, _) => await RunAsync(async token =>
         {
-            if (_catalog.Stamp(profile.Version) == null)
+            var rows = GetRows(false);
+            var installed = rows.Select(row => ((KernelProfile)row.Tag!).Version)
+                .Where(v => _catalog.Stamp(v) != null).ToHashSet();
+            if (installed.Count > 0)
+            {
+                var mixed = installed.Count < rows.Length;
+                var prompt = $"是否重新下载并覆盖以下已安装的版本？\n\n{string.Join("\n", installed)}\n\n" +
+                    "检查新包后会备份旧目录。覆盖成功后，多版本模式需重新测试。";
+                if (mixed) prompt += "\n选择“否”仅下载缺失版本，选择“取消”放弃全部下载。";
+                var choice = MessageBox.Show(this, prompt, "确认覆盖浏览器内核",
+                    mixed ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (choice != DialogResult.Yes)
+                {
+                    if (!mixed || choice != DialogResult.No) { _results.Text = "已取消下载。"; return; }
+                    rows = rows.Where(row => !installed.Contains(((KernelProfile)row.Tag!).Version)).ToArray();
+                    installed.Clear();
+                }
+            }
+            await ProcessRowsAsync(rows, async profile =>
+            {
                 await download(profile.Version, token, new Progress<string>(s =>
                 {
                     if (!token.IsCancellationRequested && _busy?.Token == token) _results.Text = s;
-                }));
-        }, token));
+                }), installed.Contains(profile.Version));
+                // 同一压缩包重复安装时，文件大小和修改时间可能完全相同。
+                if (!string.IsNullOrEmpty(profile.HeadlessCheck) || !string.IsNullOrEmpty(profile.WindowedCheck))
+                {
+                    profile.HeadlessCheck = profile.WindowedCheck = "";
+                    saveCheck(profile);
+                }
+            }, token, installed.Count > 0 ? "旧版本已备份，重装后请重新测试。" : "下载完成后可进行兼容性测试。");
+        });
         async Task VerifyAsync(KernelProfile profile, CancellationToken token)
         {
             var version = profile.Version;
@@ -131,8 +158,8 @@ internal sealed class BrowserVersionForm : Form
                 }
             }
         }
-        test.Click += async (_, _) => await RunAsync(token => ProcessRowsAsync(false, p => VerifyAsync(p, token), token));
-        batch.Click += async (_, _) => await RunAsync(token => ProcessRowsAsync(true, p => VerifyAsync(p, token), token));
+        test.Click += async (_, _) => await RunAsync(token => ProcessRowsAsync(GetRows(false), p => VerifyAsync(p, token), token));
+        batch.Click += async (_, _) => await RunAsync(token => ProcessRowsAsync(GetRows(true), p => VerifyAsync(p, token), token));
         apply.Click += (_, _) =>
         {
             try
@@ -233,11 +260,17 @@ internal sealed class BrowserVersionForm : Form
         _stats.Text = $"本次客户端运行累计，未匹配跳过 {_statistics.Skipped} 个 UV。成功率不含取消，超时单独标记。";
     }
 
-    private async Task ProcessRowsAsync(bool enabled, Func<KernelProfile, Task> action, CancellationToken token)
+    private DataGridViewRow[] GetRows(bool enabled)
     {
         var rows = _grid.Rows.Cast<DataGridViewRow>().Where(row =>
             enabled ? ((KernelProfile)row.Tag!).Enabled : row.Selected).ToArray();
         if (rows.Length == 0) throw new InvalidOperationException(enabled ? "请先勾选启用。" : "请先选中版本行。");
+        return rows;
+    }
+
+    private async Task ProcessRowsAsync(DataGridViewRow[] rows, Func<KernelProfile, Task> action, CancellationToken token,
+        string onSuccess = "测试结果自动保存。")
+    {
         var failures = new List<string>();
         foreach (var row in rows)
         {
@@ -249,7 +282,7 @@ internal sealed class BrowserVersionForm : Form
             finally { UpdateStatus(row, profile); }
         }
         token.ThrowIfCancellationRequested();
-        _results.Text = $"已处理 {rows.Length} 个版本，失败 {failures.Count} 个。测试结果自动保存。";
+        _results.Text = $"已处理 {rows.Length} 个版本，失败 {failures.Count} 个。" + (failures.Count == 0 ? onSuccess : "");
         if (failures.Count > 0) MessageBox.Show(this, string.Join(Environment.NewLine, failures), "未完成的版本");
     }
 

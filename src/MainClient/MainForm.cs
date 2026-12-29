@@ -2102,7 +2102,8 @@ namespace MainClient
             }
         }
 
-        private Task DownloadBrowserAsync(string version, CancellationToken token, IProgress<string>? progress = null)
+        private Task DownloadBrowserAsync(string version, CancellationToken token, IProgress<string>? progress = null,
+            bool replaceInstalled = false)
         {
             if (!KernelCatalog.Valid(version)) throw new ArgumentException("内核版本无效");
             return Task.Run(async () =>
@@ -2141,7 +2142,7 @@ namespace MainClient
                 {
                     var zipFilePath = await _fileUpdater.DownloadBrowserAsync(_appSettings.TaskApiUrl, version, token);
                     progress?.Report($"{version}  正在解压校验");
-                    _kernelCatalog.Install(zipFilePath, version, token);
+                    _kernelCatalog.Install(zipFilePath, version, token, replaceInstalled);
                 }
                 finally
                 {
