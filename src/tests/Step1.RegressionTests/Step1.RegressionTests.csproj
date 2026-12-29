@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../TaskWorker/TaskWorker.csproj" />
+    <Compile Include="../../MainClient/Browser/*.cs" Link="Browser/%(Filename)%(Extension)" />
     <Compile Include="../../MainClient/Services/TaskWorkerExecutor.cs" Link="TaskWorkerExecutor.cs" />
     <Compile Include="../../MainClient/Services/ProxyIpMetadata.cs" Link="ProxyIpMetadata.cs" />
   </ItemGroup>

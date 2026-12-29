@@ -66,6 +66,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<EmbeddedResource Update="MainForm.PageDebug.resx;MainForm.Kernels.resx">
+			<ManifestResourceName>$(RootNamespace).%(Filename)</ManifestResourceName>
+		</EmbeddedResource>
 		<EmbeddedResource Update="Properties\Resources.resx">
 			<Generator>PublicResXFileCodeGenerator</Generator>
 			<LastGenOutput>Resources.Designer.cs</LastGenOutput>

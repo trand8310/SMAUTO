@@ -6,6 +6,8 @@
 dotnet run --project tests/Step1.RegressionTests/Step1.RegressionTests.csproj
 ```
 
+KernelChecks 使用临时目录和模拟内核文件，验证旧配置、安装校验、按 UA 选择、回退和跳过、并发轮询、目录隔离、测试结果失效与分版本统计。实际触屏兼容性请在 MainClient 的“版本管理”中单独测试。
+
 无需启动浏览器或连接业务接口。检查设备种子稳定性与身份区分、
 会话恢复的单调时钟及重复结算、旧插件结果适配、取消和失败原因映射。
 

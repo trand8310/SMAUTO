@@ -717,9 +717,9 @@
             button6.Location = new Point(418, 346);
             button6.Margin = new Padding(5);
             button6.Name = "button6";
-            button6.Size = new Size(79, 36);
+            button6.Size = new Size(183, 36);
             button6.TabIndex = 193;
-            button6.Text = "下载";
+            button6.Text = "版本管理";
             button6.UseVisualStyleBackColor = true;
             button6.Click += button6_Click;
             // 

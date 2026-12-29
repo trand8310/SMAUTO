@@ -20,6 +20,8 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS {name}");
 }
 
+KernelChecks.Run(Check);
+
 var proxyInfo = ProxyIpMetadata.Parse(new ProxyTestResult { SuccessUrl = "http://117.21.200.221/api/dash/ipinfo.php", Data = "{query:'192.0.2.1',region:'test'}" });
 Check(proxyInfo.RealIp == "192.0.2.1" && (string?)proxyInfo.Info["region"] == "test", "IP 详情使用强类型解析并保留元数据");
 var alternateInfo = ProxyIpMetadata.Parse(new ProxyTestResult { SuccessUrl = "https://ipinfo.io/json", Data = "{ip:'192.0.2.2'}" });

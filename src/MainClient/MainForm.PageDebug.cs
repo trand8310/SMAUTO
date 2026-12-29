@@ -8,6 +8,18 @@ public partial class MainForm
 {
     private CancellationTokenSource? _pageDebugCancellation;
 
+    private readonly ComboBox _debugKernel = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
+
+    private void RefreshDebugKernels()
+    {
+        var selected = _debugKernel.Text;
+        var installed = _kernelCatalog.List(_appSettings, []).Where(v => _kernelCatalog.Stamp(v) != null).ToArray();
+        _debugKernel.Items.Clear();
+        _debugKernel.Items.AddRange(installed);
+        _debugKernel.SelectedItem = installed.Contains(selected) ? selected : _appSettings.KernelVersion;
+        if (installed.Length > 0 && _debugKernel.SelectedIndex < 0) _debugKernel.SelectedIndex = 0;
+    }
+
     private void AddPageDebugTab()
     {
         var tab = new TabPage("页面调试") { UseVisualStyleBackColor = true, Padding = new Padding(14) };
@@ -48,7 +60,8 @@ public partial class MainForm
         var output = new RichTextBox { ReadOnly = true, DetectUrls = false, Dock = DockStyle.Fill,
             BackColor = SystemColors.Window, BorderStyle = BorderStyle.FixedSingle };
         grid.Controls.Add(Caption("调试方式"), 0, 0);
-        grid.Controls.Add(Row(mode, Caption("模拟站点"), site), 1, 0);
+        grid.Controls.Add(Row(mode, Caption("模拟站点"), site, Caption("调试内核"), _debugKernel), 1, 0);
+        tab.Enter += (_, _) => { if (_pageDebugCancellation == null) RefreshDebugKernels(); };
         grid.Controls.Add(Caption("页面地址"), 0, 1);
         grid.Controls.Add(url, 1, 1);
         grid.Controls.Add(Caption("结束后保留"), 0, 2);
@@ -64,7 +77,7 @@ public partial class MainForm
             mode.Enabled = run.Enabled = idle;
             site.Enabled = idle && mode.SelectedIndex >= 2;
             url.Enabled = idle && mode.SelectedIndex < 2;
-            show.Enabled = hold.Enabled = idle && mode.SelectedIndex > 0;
+            show.Enabled = hold.Enabled = _debugKernel.Enabled = idle && mode.SelectedIndex > 0;
             stop.Enabled = !idle;
             run.Text = mode.SelectedIndex == 0 ? "匹配策略" : "启动调试";
             hint.Text = mode.SelectedIndex switch
@@ -115,10 +128,9 @@ public partial class MainForm
                 {
                     if (_closingStarted || _uiRunner?.State is RunnerState.Running or RunnerState.Stopping)
                     { Write("请先停止正式任务，再启动页面调试。"); return; }
-                    var kernel = comboBox_KernelVersion.Text.Trim();
-                    if (!Version.TryParse(kernel, out _) ||
-                        !File.Exists(Path.Combine(AppContext.BaseDirectory, "File", "chrome-win", kernel, "chrome.exe")))
-                    { Write("请在信息页选择已安装的浏览器内核。"); return; }
+                    var kernel = _debugKernel.Text;
+                    if (_kernelCatalog.Stamp(kernel) == null)
+                    { Write("请先在版本管理中安装内核，再选择调试内核。"); return; }
 
                     var request = new PageDebugRequest((PageDebugMode)(mode.SelectedIndex - 1),
                         url.Text.Trim(), (SampleSite)site.SelectedIndex, kernel, (int)hold.Value, show.Checked);

@@ -60,7 +60,10 @@
         /// <summary>
         /// 内核版本
         /// </summary>
-        public string KernelVersion { get; set; }
+        public string KernelVersion { get; set; } = "";
+        public KernelSelectionMode KernelSelectionMode { get; set; } = KernelSelectionMode.Fixed;
+        public bool SkipUnmatchedKernel { get; set; }
+        public List<KernelProfile> KernelVersions { get; set; } = new();
         /// <summary>
         /// 隐身模式
         /// </summary>

@@ -1,3 +1,4 @@
+using MainClient.Browser;
 using MainClient.Common;
 using MainClient.Logging;
 using MainClient.LogViewer;
@@ -276,83 +277,6 @@ namespace MainClient
             }
             return result;
         }
-        public async Task InitBrowserVersionListAsync()
-        {
-            try
-            {
-                var versionList = await _fileUpdater.GetBrowserVersionListAsync(_appSettings.TaskApiUrl);
-                if (versionList != null && versionList.Success && versionList.Data != null)
-                {
-                    this.InvokeOnUiThreadIfRequired(() =>
-                    {
-                        var newVersions = versionList.Data
-                            .Where(x => !string.IsNullOrWhiteSpace(x))
-                            .Distinct()
-                            .ToList();
-
-                        var targetVersion = _appSettings.KernelVersion;
-
-                        comboBox_KernelVersion.DataSource = null;
-                        comboBox_KernelVersion.DataSource = newVersions;
-
-                        if (newVersions.Count == 0)
-                        {
-                            comboBox_KernelVersion.SelectedIndex = -1;
-                            return;
-                        }
-
-                        var index = !string.IsNullOrWhiteSpace(targetVersion)
-                            ? newVersions.IndexOf(targetVersion)
-                            : -1;
-
-                        comboBox_KernelVersion.SelectedIndex = index >= 0 ? index : 0;
-
-                        _appSettings.KernelVersion = comboBox_KernelVersion.SelectedItem?.ToString() ?? "";
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"InitBrowserVersionListAsync failed: {ex.Message}");
-            }
-        }
-        public void InitKernelVersion()
-        {
-            try
-            {
-
-                string fileDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "File", "chrome-win");
-                if (!System.IO.Directory.Exists(fileDir))
-                    System.IO.Directory.CreateDirectory(fileDir);
-
-                var versionList = Directory.GetDirectories(fileDir)
-                                           .Select(Path.GetFileName)
-                                           .OrderByDescending(v => v)
-                                           .ToList();
-
-                foreach (var version in versionList)
-                {
-                    comboBox_KernelVersion.Items.Add(version);
-                }
-
-                if (versionList.Count > 0)
-                {
-                    if (!string.IsNullOrWhiteSpace(_appSettings.KernelVersion) && comboBox_KernelVersion.SelectedIndex == -1)
-                    {
-                        comboBox_KernelVersion.SelectedIndex = comboBox_KernelVersion.Items.IndexOf(_appSettings.KernelVersion);
-                    }
-
-                    if (comboBox_KernelVersion.SelectedIndex == -1)
-                        comboBox_KernelVersion.SelectedIndex = 0;
-                }
-
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError($"InitKernelVersion failed: {ex.Message}");
-            }
-        }
-
         private void InitWsClient()
         {
             var wnd_handel = this.Handle;
@@ -694,6 +618,19 @@ namespace MainClient
             this._httpClientFactory = httpClientFactory;
             this.Text += $"{AppConsts.AppVersion}";
             InitKernelVersion();
+            comboBox_KernelVersion.SelectionChangeCommitted += (_, _) =>
+            {
+                if (comboBox_KernelVersion.SelectedItem is not string version) return;
+                var previous = _appSettings.KernelVersion;
+                _appSettings.KernelVersion = version;
+                try { UserConfigService.Save("AppSettings", _appSettings); }
+                catch (Exception ex)
+                {
+                    _appSettings.KernelVersion = previous;
+                    InitKernelVersion();
+                    MessageBox.Show(this, ex.Message, "保存默认内核失败");
+                }
+            };
             LoadAppSetting();
             AddPageDebugTab();
             #region 数据初始化
@@ -770,13 +707,6 @@ namespace MainClient
         {
             string downloadsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             string tempPath = Path.GetTempPath();
-            string chromeUserDataPath = Path.Combine(
-                AppDomain.CurrentDomain.BaseDirectory,
-                "Temp",
-                "Chrome",
-                _appSettings.KernelVersion,
-                "User_Data");
-
             // 1. 先快速收集
             var items = new List<CleanupItem>();
 
@@ -788,9 +718,7 @@ namespace MainClient
                 tempPath,
                 "playwright-"));
 
-            items.AddRange(CleanupCollector.CollectSingleDirectory(
-                chromeUserDataPath));
-
+            // 运行时负责按执行回收用户目录，启动时不能整批清除仍在使用的版本目录。
 
             string historyDir = Path.Combine(Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))?.FullName!, "history");
             items.AddRange(CleanupCollector.CollectDirectories(historyDir));
@@ -884,7 +812,7 @@ namespace MainClient
                                     UpdateAppSetting();
                                 };
                             }
-                            else if (c is ComboBox)
+                            else if (c is ComboBox && c != comboBox_KernelVersion)
                             {
                                 (c as ComboBox).SelectedIndexChanged += (s, e) =>
                                 {
@@ -1000,7 +928,6 @@ namespace MainClient
             checkBox_PriorityNon1688.Checked = _appSettings.PriorityNon1688;
             checkBox_UVsTriggerOne.Checked = _appSettings.UVsTriggerOne;
             checkBox_PVsTriggerOne.Checked = _appSettings.PVsTriggerOne;
-            comboBox_KernelVersion.Text = _appSettings.KernelVersion;
             checkBox_Incognito.Checked = _appSettings.Incognito;
             checkBox_NoTrigger1688.Checked = _appSettings.NoTrigger1688;
             checkBox_CleaningWords.Checked = _appSettings.CleaningWords;
@@ -1054,7 +981,6 @@ namespace MainClient
                 _appSettings.PriorityNon1688 = checkBox_PriorityNon1688.Checked;
                 _appSettings.UVsTriggerOne = checkBox_UVsTriggerOne.Checked;
                 _appSettings.PVsTriggerOne = checkBox_PVsTriggerOne.Checked;
-                _appSettings.KernelVersion = comboBox_KernelVersion.Text;
                 _appSettings.Incognito = checkBox_Incognito.Checked;
                 _appSettings.NoTrigger1688 = checkBox_NoTrigger1688.Checked;
                 _appSettings.CleaningWords = checkBox_CleaningWords.Checked;
@@ -1327,13 +1253,19 @@ namespace MainClient
                         if (dev == null)
                             continue;
 
-                        NormalizeDevice(dev, ctx.OS);
-
-                        var pluginArgs = BuildPluginArgs(ctx, task, dev, consumerId, uvIndex);
+                        var kernel = _kernelSelector.Choose(ctx.OS, dev["ua"]?.Value<string>());
+                        if (kernel.Version == null)
+                        {
+                            _kernelStatistics.Skip();
+                            LogWriteLine($"任务 {ctx.TaskId} UV={uvIndex + 1} {kernel}");
+                            continue;
+                        }
+                        NormalizeDevice(dev, ctx.OS, kernel);
+                        var pluginArgs = BuildPluginArgs(ctx, task, dev, consumerId, uvIndex, kernel);
 
                         bool stopRemainingUv = await ExecuteTaskOnceAsync(
                             ctx,
-                            pluginArgs,
+                            pluginArgs, kernel,
                             consumerId,
                             uvIndex,
                             consumerToken, playwrightProvider);
@@ -1745,7 +1677,8 @@ namespace MainClient
         /// </summary>
         /// <param name="dev"></param>
         /// <param name="os"></param>
-        private void NormalizeDevice(JToken dev, OSType os)
+        /// <param name="kernel"></param>
+        private static void NormalizeDevice(JToken dev, OSType os, KernelChoice kernel)
         {
             var ua = dev["ua"]?.Value<string>() ?? string.Empty;
 
@@ -1774,10 +1707,7 @@ namespace MainClient
 
                 }
 
-                var m2 = Regex.Match(ua, @"Chrome/([\d.]+)");
-                dev["full_version"] = m2.Success && m2.Groups.Count == 2
-                    ? m2.Groups[1].Value.Trim()
-                    : _appSettings.KernelVersion;
+                dev["full_version"] = kernel.Declared ?? kernel.Version;
             }
             else if (os == OSType.IOS)
             {
@@ -1799,8 +1729,9 @@ namespace MainClient
         /// <param name="dev"></param>
         /// <param name="consumerId"></param>
         /// <param name="uvIndex"></param>
+        /// <param name="kernel"></param>
         /// <returns></returns>
-        private JObject BuildPluginArgs(ConsumerTaskContext ctx, JToken task, JToken dev, int consumerId, int uvIndex)
+        private JObject BuildPluginArgs(ConsumerTaskContext ctx, JToken task, JToken dev, int consumerId, int uvIndex, KernelChoice kernel)
         {
             var cacheName = $"s{consumerId}_{uvIndex + 1}";
 
@@ -1813,7 +1744,7 @@ namespace MainClient
                 ["isProxyMode"] = _appSettings.IsProxyMode,
                 ["proxy_server"] = ctx.ProxyServer,
                 ["realIp"] = ctx.RealIp,
-                ["isHiddenMode"] = _appSettings.IsHiddenMode,
+                ["isHiddenMode"] = kernel.Hidden,
                 ["cacheName"] = cacheName,
                 ["processIndex"] = consumerId,
                 ["totalPV"] = ctx.TotalPV,
@@ -1826,7 +1757,7 @@ namespace MainClient
                 ["priorityNon1688"] = _appSettings.PriorityNon1688,
                 ["pvsTriggerOne"] = _appSettings.PVsTriggerOne,
                 ["isTest"] = _appSettings.IsTest,
-                ["kernelVersion"] = _appSettings.KernelVersion,
+                ["kernelVersion"] = kernel.Version,
                 ["incognito"] = _appSettings.Incognito,
                 ["wordname"] = _appSettings.WordName,
                 ["noTrigger1688"] = _appSettings.NoTrigger1688,
@@ -1850,13 +1781,14 @@ namespace MainClient
         /// <param name="token"></param>
         /// <returns></returns>
         private async Task<bool> ExecuteTaskOnceAsync(
-            ConsumerTaskContext ctx, JObject args, int consumerId, int uvIndex, CancellationToken token, IPlaywrightProvider playwrightProvider)
+            ConsumerTaskContext ctx, JObject args, KernelChoice kernel, int consumerId, int uvIndex, CancellationToken token, IPlaywrightProvider playwrightProvider)
         {
             var executionId = Guid.NewGuid().ToString("D");
             LogWriteLine(
-                $"提交任务:{ctx.TaskTitle}[{ctx.TaskId}_{consumerId}_s{consumerId}_{uvIndex + 1}],os={ctx.OS},proxy={ctx.ProxyServer ?? "False"},realIp={ctx.RealIp},uv={ctx.TotalUV}/{uvIndex + 1},pv={ctx.TotalPV}(配置={_appSettings.PVOverride})");
+                $"executionId={executionId} {kernel} 提交任务:{ctx.TaskTitle}[{ctx.TaskId}_{consumerId}_s{consumerId}_{uvIndex + 1}],os={ctx.OS},proxy={!string.IsNullOrEmpty(ctx.ProxyServer)},uv={ctx.TotalUV}/{uvIndex + 1},pv={ctx.TotalPV}(配置={_appSettings.PVOverride})");
 
             var result = await _taskWorkerExecutor.ExecuteAsync(executionId, args, token, e => LogWriteLine(e), playwrightProvider);
+            _kernelStatistics.Record(kernel.Version!, result);
             Interlocked.Add(ref _adPages, result.AdPages);
             Interlocked.Add(ref _noAdPages, result.NoAdPages);
             Interlocked.Add(ref _adClickFailedPages, result.AdClickFailedPages);
@@ -1933,27 +1865,22 @@ namespace MainClient
             try
             {
                 if (!_closingStarted && _uiRunner?.State is not (RunnerState.Running or RunnerState.Stopping))
+                {
+                    _startingRunner = true;
+                    UpdateKernelControls();
                     await StartRunnerCoreAsync();
+                }
             }
-            finally { _runnerTransition.Release(); }
+            finally
+            {
+                _startingRunner = false;
+                UpdateKernelControls();
+                _runnerTransition.Release();
+            }
         }
         private async Task StartRunnerCoreAsync()
         {
-            string version = comboBox_KernelVersion.Text;
-            var chromeDir = Path.Combine(
-                AppDomain.CurrentDomain.BaseDirectory,
-                "File", "chrome-win", version, version);
-
-            if (!Directory.Exists(chromeDir))
-            {
-                await DownloadBrowserAsync(version);
-                if (!Directory.Exists(chromeDir))
-                {
-                    _logger.LogWarning("Chrome kernel missing after download: {ChromeDir}", chromeDir);
-                    MessageBox.Show("浏览器内核缺失，请检查下载配置后重试。");
-                    return;
-                }
-            }
+            if (!await PrepareKernelsAsync()) return;
 
             if (_appSettings.UseLocalWord)
             {
@@ -2050,6 +1977,7 @@ namespace MainClient
             {
                 this.InvokeOnUiThreadIfRequired(() =>
                 {
+                    UpdateKernelControls();
                     lblStatus.Text = $"任务状态：{state}";
                     btnStartStop.Text = state == RunnerState.Running ? "停止" : "开始";
                 });
@@ -2174,8 +2102,9 @@ namespace MainClient
             }
         }
 
-        private Task DownloadBrowserAsync(string version)
+        private Task DownloadBrowserAsync(string version, CancellationToken token, IProgress<string>? progress = null)
         {
+            if (!KernelCatalog.Valid(version)) throw new ArgumentException("内核版本无效");
             return Task.Run(async () =>
             {
                 this.InvokeOnUiThreadIfRequired(() =>
@@ -2200,7 +2129,7 @@ namespace MainClient
                     }
                     _lastReportedProgress = e.Progress;
                     _lastProgressUpdate = DateTime.Now;
-                    _logger.LogInformation(e.Message);
+                    progress?.Report($"{version}  下载中 {e.Progress:F0}%");
                     this.InvokeOnUiThreadIfRequired(() =>
                     {
                         toolStripProgressBarDownload.Value = (int)Math.Min(Math.Max(e.Progress, 0), 100);
@@ -2210,11 +2139,9 @@ namespace MainClient
                 _fileUpdater.ProgressChanged += handler;
                 try
                 {
-                    var zipFilePath = await _fileUpdater.DownloadBrowserAsync(_appSettings.TaskApiUrl, version);
-                    var chromeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "File", "chrome-win", version);
-                    if (!System.IO.Directory.Exists(chromeDir))
-                        System.IO.Directory.CreateDirectory(chromeDir);
-                    ZipFile.ExtractToDirectory(zipFilePath, chromeDir, overwriteFiles: true);
+                    var zipFilePath = await _fileUpdater.DownloadBrowserAsync(_appSettings.TaskApiUrl, version, token);
+                    progress?.Report($"{version}  正在解压校验");
+                    _kernelCatalog.Install(zipFilePath, version, token);
                 }
                 finally
                 {
@@ -2229,35 +2156,6 @@ namespace MainClient
         }
 
 
-
-        private async void button6_Click(object sender, EventArgs e)
-        {
-            if (comboBox_KernelVersion.Items.Count == 0 || string.IsNullOrWhiteSpace(comboBox_KernelVersion.Text))
-            {
-                _logger.LogInformation("请先选择要更新的版本！");
-                return;
-            }
-            string version = comboBox_KernelVersion.Text;
-            var chromeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "File", "chrome-win", version, version);
-            if (System.IO.Directory.Exists(chromeDir))
-            {
-                _logger.LogInformation("浏览器版本 {Version} 已存在！", version);
-                return;
-            }
-            button6.Enabled = false;
-            try
-            {
-                await DownloadBrowserAsync(version);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "下载浏览器内核 {Version} 失败", version);
-            }
-            finally
-            {
-                this.InvokeOnUiThreadIfRequired(() => button6.Enabled = true);
-            }
-        }
 
         private void button1_Click(object sender, EventArgs e)
         {
@@ -2332,6 +2230,7 @@ namespace MainClient
             base.OnFormClosing(e);
             if (_closingStarted) return;
             _closingStarted = true;
+            _kernelCancellation?.Cancel();
             Enabled = false;
             try
             {

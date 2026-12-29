@@ -28,6 +28,8 @@
 
 ## 浏览器、对象所有权与并发
 
+- 内核管理位于 MainClient/Browser、MainForm.Kernels.cs 和 BrowserVersionForm。旧 KernelVersion 是默认值。按 UA 或轮询时只选已启用且通过当前显示模式本地测试的内核。每次启动保存候选快照，每个 UV 只选一次，通过 kernelVersion 交给 TaskWorker，不回写全局配置或改写设备 UA。调试单独选择已安装的内核。规则和统计口径见 docs/TaskWorker-页面操作与调试.md。
+- 按 UA 依次匹配完整版本、同主版本最新补丁、最近主版本，等距优先较高版本。只有 iOS 或无法解析有效 Chrome 主版本时才回退默认或跳过，不根据 Safari 或 CriOS 推算 Chromium 版本。
 - 使用现有 `BrowserRuntimeManager`、`BrowserRuntimeLease`、`ChromiumSessionManager` 和 Playwright provider/lease 管理资源，不在业务策略中另建独立的启动、连接和销毁链路。
 - CDP 地址使用运行时获取的实际端点和自动端口机制，不恢复人工固定端口分配。
 - 每次执行隔离配置、取消令牌、用户目录、页面状态和触屏会话。MainClient 的每个消费循环各自持有 Playwright provider，按需创建驱动并跨任务复用；不同消费者的驱动故障相互隔离。单次执行只归还租约，不能关闭消费者仍需使用的驱动。流水线结束后先回收受管浏览器，再释放消费者 provider；全局启动和运行并发仍由同一个运行时管理。
