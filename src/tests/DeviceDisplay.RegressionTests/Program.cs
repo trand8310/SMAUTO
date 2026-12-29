@@ -196,6 +196,32 @@ using (var cancel = new CancellationTokenSource())
     Check(escaped == "--webgl-renderer=\"ANGLE (\\\"Adreno\\\") 750\"",
         "命令行引号参数安全转义双引号与换行符");
 
+    // 共享指纹资产目录（assets）解析与 --fingerprint-dir 启动参数验证
+    var tempAssetsRoot = Path.Combine(Path.GetTempPath(), "smauto-fp-assets-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(tempAssetsRoot);
+        Check(TaskWorker.TaskWorkerService.ResolveFingerprintAssetsDir(tempAssetsRoot) == null,
+            "缺少 assets 目录时不输出 --fingerprint-dir");
+        var tempAssetsDir = Path.Combine(tempAssetsRoot, "assets");
+        Directory.CreateDirectory(tempAssetsDir);
+        Check(TaskWorker.TaskWorkerService.ResolveFingerprintAssetsDir(tempAssetsRoot) == null,
+            "空 assets 目录不误判为有效共享资产目录");
+        Directory.CreateDirectory(Path.Combine(tempAssetsDir, "webgl"));
+        var resolvedAssets = TaskWorker.TaskWorkerService.ResolveFingerprintAssetsDir(tempAssetsRoot);
+        Check(string.Equals(resolvedAssets, tempAssetsDir, StringComparison.OrdinalIgnoreCase),
+            "运行目录下存在 assets/webgl 时自动解析共享资产目录");
+        input["fingerprintDir"] = tempAssetsDir + Path.DirectorySeparatorChar;
+        var fpDirSwitches = (List<string>)buildArgs.Invoke(worker, new object?[] { config, null })!;
+        Check(fpDirSwitches.Contains($"--fingerprint-dir=\"{tempAssetsDir}\""),
+            "启动参数正确注入 --fingerprint-dir 且去除末尾反斜杠避免引号转义冲突");
+        input.Remove("fingerprintDir");
+    }
+    finally
+    {
+        if (Directory.Exists(tempAssetsRoot)) Directory.Delete(tempAssetsRoot, recursive: true);
+    }
+
     // HumanTouchP3 真机面板特征验证（MaxTouchPoints=5、显式 0 面积或真实指腹半径、rotationAngle=0）
     var pXiaomi = HumanTouchP3.Input.TouchDeviceProfiles.Resolve("Xiaomi", "23117RK66C");
     var pOppo = HumanTouchP3.Input.TouchDeviceProfiles.Resolve("Oppo", "PEGM10");

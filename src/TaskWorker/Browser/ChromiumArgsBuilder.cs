@@ -150,6 +150,12 @@ namespace TaskWorker.Browser
             result.Add(FormatQuotedSwitch("--accept-language", acceptLang));
 
             result.Add($"--fingerprint={fingerprint}");
+            var fingerprintDir = ResolveFingerprintAssetsDir(
+                taskArgs.SelectToken("fingerprintDir")?.Value<string>());
+            if (!string.IsNullOrWhiteSpace(fingerprintDir))
+            {
+                result.Add(FormatQuotedSwitch("--fingerprint-dir", fingerprintDir));
+            }
 
             if (isMobile)
             {
@@ -253,6 +259,41 @@ namespace TaskWorker.Browser
             long headroom = (rng.Next(25, 140) * 100_000L) + rng.Next(0, 99_999);
             long total = Math.Min(limit - 1024 * 1024, used + headroom);
             return $"--js-memory-info=\"{used}|{total}|{limit}\"";
+        }
+
+        /// <summary>
+        /// 解析共享的指纹运行时资产目录（包含 device_fonts / device_font_catalogs / webgl）。
+        /// 优先使用显式传入目录，否则默认探测程序运行目录下的 assets 文件夹（如 Build\publish\assets）。
+        /// </summary>
+        internal static string? ResolveFingerprintAssetsDir(string? explicitOrBaseDir = null, bool treatAsBaseDirectory = false)
+        {
+            string? candidate = null;
+            if (!string.IsNullOrWhiteSpace(explicitOrBaseDir))
+            {
+                candidate = treatAsBaseDirectory
+                    ? Path.Combine(explicitOrBaseDir, "assets")
+                    : explicitOrBaseDir;
+            }
+            else if (!string.IsNullOrWhiteSpace(AppDomain.CurrentDomain.BaseDirectory))
+            {
+                candidate = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
+            }
+
+            if (string.IsNullOrWhiteSpace(candidate))
+                return null;
+
+            var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+            if (!Directory.Exists(fullPath))
+                return null;
+
+            if (Directory.Exists(Path.Combine(fullPath, "device_fonts")) ||
+                Directory.Exists(Path.Combine(fullPath, "device_font_catalogs")) ||
+                Directory.Exists(Path.Combine(fullPath, "webgl")))
+            {
+                return fullPath;
+            }
+
+            return null;
         }
 
         public static string FormatQuotedSwitch(string switchName, string value)

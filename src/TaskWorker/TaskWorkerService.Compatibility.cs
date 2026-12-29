@@ -14,6 +14,8 @@ namespace TaskWorker
             => ChromiumArgsBuilder.BuildJsMemoryInfoArgument(deviceMemoryGb, seed);
         public static string FormatQuotedSwitch(string switchName, string value)
             => ChromiumArgsBuilder.FormatQuotedSwitch(switchName, value);
+        public static string? ResolveFingerprintAssetsDir(string? baseDirectory = null)
+            => ChromiumArgsBuilder.ResolveFingerprintAssetsDir(baseDirectory, treatAsBaseDirectory: !string.IsNullOrWhiteSpace(baseDirectory));
         public Task<bool> IsElementPartiallyVisibleAsync(ILocator locator, double minVisibleHeight = 24)
             => PageOperator.IsElementPartiallyVisibleAsync(locator, minVisibleHeight);
         public static Task<bool> IsElementInViewportAsync(ILocator locator) => PageOperator.IsElementInViewportAsync(locator);
