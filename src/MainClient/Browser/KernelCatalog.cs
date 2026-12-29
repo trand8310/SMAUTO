@@ -39,11 +39,11 @@ internal sealed class KernelCatalog(string root)
         return check == "!" + stamp ? KernelStatus.Failed : KernelStatus.Untested;
     }
 
-    // 在同一卷解压校验后再发布。保留损坏目录，不合并新旧文件。
-    public void Install(string archive, string version, CancellationToken token)
+    // 默认只补齐缺失版本。明确要求重装时才允许替换完整目录。
+    public void Install(string archive, string version, CancellationToken token, bool replaceInstalled = false)
     {
         if (!Valid(version)) throw new ArgumentException("内核版本无效");
-        if (Stamp(version) != null) return;
+        if (!replaceInstalled && Stamp(version) != null) return;
         token.ThrowIfCancellationRequested();
         var destination = Path.Combine(root, version);
         var staging = Path.Combine(root, ".install-" + Guid.NewGuid().ToString("N"));
@@ -53,17 +53,28 @@ internal sealed class KernelCatalog(string root)
             ZipFile.ExtractToDirectory(archive, staging);
             token.ThrowIfCancellationRequested();
             if (Inspect(staging, version) == null) throw new InvalidDataException("压缩包缺少对应版本的 chrome.exe 或 chrome.dll");
-            if (Stamp(version) != null) return;
+            if (!replaceInstalled && Stamp(version) != null) return;
             string? backup = null;
+            token.ThrowIfCancellationRequested();
             if (Directory.Exists(destination))
             {
-                backup = destination + ".incomplete-" + Guid.NewGuid().ToString("N");
+                var suffix = replaceInstalled ? ".backup-" : ".incomplete-";
+                backup = destination + suffix + Guid.NewGuid().ToString("N");
                 Directory.Move(destination, backup);
             }
+            // 移走旧目录后，必须完成发布或回滚，不能在两次移动之间响应取消。
             try { Directory.Move(staging, destination); }
-            catch
+            catch (Exception installError)
             {
-                if (backup != null && !Directory.Exists(destination)) Directory.Move(backup, destination);
+                if (backup != null)
+                {
+                    try { Directory.Move(backup, destination); }
+                    catch (Exception rollbackError)
+                    {
+                        throw new IOException($"替换失败，旧版本保留在 {backup}",
+                            new AggregateException(installError, rollbackError));
+                    }
+                }
                 throw;
             }
         }
