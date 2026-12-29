@@ -72,4 +72,67 @@ internal sealed class KernelCatalog(string root)
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         }
     }
+
+    public static bool HasAssets(string appBaseDir) => HasAssetPayload(Path.Combine(appBaseDir, "assets"));
+
+    private static bool HasAssetPayload(string directory) =>
+        Directory.Exists(directory) &&
+        (Directory.Exists(Path.Combine(directory, "device_fonts")) ||
+         Directory.Exists(Path.Combine(directory, "device_font_catalogs")) ||
+         Directory.Exists(Path.Combine(directory, "webgl")));
+
+    // 兼容 zip 根目录直接包含 device_fonts/webgl 或外层包裹 assets/ 两种打包结构，原子替换到程序同级 assets 目录。
+    public void InstallAssets(string archive, string appBaseDir, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var baseDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appBaseDir));
+        var destination = Path.Combine(baseDir, "assets");
+        var staging = Path.Combine(baseDir, ".assets-install-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
+        {
+            ZipFile.ExtractToDirectory(archive, staging);
+            token.ThrowIfCancellationRequested();
+            string sourceDir;
+            if (HasAssetPayload(staging))
+            {
+                sourceDir = staging;
+            }
+            else if (HasAssetPayload(Path.Combine(staging, "assets")))
+            {
+                sourceDir = Path.Combine(staging, "assets");
+            }
+            else
+            {
+                throw new InvalidDataException("资产压缩包缺少 device_fonts、device_font_catalogs 或 webgl 目录");
+            }
+
+            string? backup = null;
+            if (Directory.Exists(destination))
+            {
+                backup = destination + ".backup-" + Guid.NewGuid().ToString("N");
+                Directory.Move(destination, backup);
+            }
+            try
+            {
+                Directory.Move(sourceDir, destination);
+            }
+            catch
+            {
+                if (backup != null && !Directory.Exists(destination)) Directory.Move(backup, destination);
+                throw;
+            }
+            if (backup != null && Directory.Exists(backup))
+            {
+                try { Directory.Delete(backup, recursive: true); } catch { }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+            {
+                try { Directory.Delete(staging, recursive: true); } catch { }
+            }
+        }
+    }
 }

@@ -31,6 +31,7 @@ internal sealed class BrowserVersionForm : Form
     public BrowserVersionForm(AppSettings settings, KernelCatalog catalog, string[] remote, KernelStatistics statistics,
         bool running, Func<CancellationToken, Task<string[]>> fetch,
         Func<string, CancellationToken, IProgress<string>?, Task> download,
+        Func<CancellationToken, IProgress<string>?, Task> downloadAssets,
         Func<string, bool, CancellationToken, Task> verify, Action<KernelProfile> saveCheck, Action<AppSettings> save)
     {
         _catalog = catalog;
@@ -82,13 +83,17 @@ internal sealed class BrowserVersionForm : Form
         layout.Controls.Add(_results, 0, 4);
         var refresh = ActionButton("刷新版本");
         var install = ActionButton("下载所选行");
+        var assets = ActionButton("下载资产包");
         var test = ActionButton("测试所选行");
         var batch = ActionButton("测试已启用");
         var apply = ActionButton("保存配置");
-        _actions = Row(refresh, install, test, batch, apply);
+        _actions = Row(refresh, install, assets, test, batch, apply);
         layout.Controls.Add(Row(_actions, _close), 0, 5);
         _options.Enabled = _actions.Enabled = !running;
-        _results.Text = running ? "停止正式任务后可修改配置。" : "按 Ctrl 或 Shift 多选行。测试使用本地 Android 触屏页面，测试结果自动保存。";
+        var assetsReady = KernelCatalog.HasAssets(AppContext.BaseDirectory);
+        _results.Text = running
+            ? "停止正式任务后可修改配置。"
+            : $"按 Ctrl 或 Shift 多选行。共享资产包（assets）：{(assetsReady ? "已就绪" : "未下载")}。测试结果自动保存。";
         Populate(remote);
         var timer = new System.Windows.Forms.Timer { Interval = 1500 };
         timer.Tick += (_, _) => UpdateStats();
@@ -110,6 +115,15 @@ internal sealed class BrowserVersionForm : Form
                     if (!token.IsCancellationRequested && _busy?.Token == token) _results.Text = s;
                 }));
         }, token));
+        assets.Click += async (_, _) => await RunAsync(async token =>
+        {
+            _results.Text = "正在下载资产包…";
+            await downloadAssets(token, new Progress<string>(s =>
+            {
+                if (!token.IsCancellationRequested && _busy?.Token == token) _results.Text = s;
+            }));
+            _results.Text = "共享资产包已下载并解压到程序同级 assets 目录。";
+        });
         async Task VerifyAsync(KernelProfile profile, CancellationToken token)
         {
             var version = profile.Version;

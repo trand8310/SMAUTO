@@ -276,6 +276,60 @@ namespace MainClient
             return destinationPath;
         }
 
+        public async Task<string> DownloadAssetsAsync(string taskApiUrl, CancellationToken token = default)
+        {
+            string downloadDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "temp", "download");
+            if (!Directory.Exists(downloadDir))
+            {
+                Directory.CreateDirectory(downloadDir);
+            }
+            string destinationPath = Path.Combine(downloadDir, "assets.zip");
+            if (File.Exists(destinationPath))
+            {
+                File.Delete(destinationPath);
+            }
+
+            var downloadUrl = "http://211.154.24.179:9000/upload/chrome/assets.zip";
+
+            OnProgressChanged(0, downloadUrl);
+            try
+            {
+                using var response = await _httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
+                response.EnsureSuccessStatusCode();
+
+                var totalBytes = response.Content.Headers.ContentLength ?? -1L;
+                var canReportProgress = totalBytes != -1;
+
+                using var contentStream = await response.Content.ReadAsStreamAsync(token);
+                using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
+
+                var buffer = new byte[65536];
+                long totalRead = 0;
+                int bytesRead;
+
+                OnProgressChanged(0, "开始下载资产包...");
+
+                while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, token)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer, 0, bytesRead, token);
+                    totalRead += bytesRead;
+                    if (canReportProgress)
+                    {
+                        double percent = (totalRead * 1.0 / totalBytes) * 100;
+                        OnProgressChanged(percent, $"下载中... {percent:F1}%");
+                    }
+                }
+
+                OnProgressChanged(100, "下载完成");
+                return destinationPath;
+            }
+            catch
+            {
+                try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
+                throw;
+            }
+        }
+
 
 
 

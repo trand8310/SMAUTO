@@ -157,7 +157,7 @@ public partial class MainForm
         {
             using var dialog = new BrowserVersionForm(_appSettings, _kernelCatalog, _remoteKernels, _kernelStatistics,
                 running, async token => _remoteKernels = await FetchKernelsAsync(token),
-                DownloadBrowserAsync, TestKernelAsync, SaveKernelCheck, SaveKernels);
+                DownloadBrowserAsync, DownloadAssetsAsync, TestKernelAsync, SaveKernelCheck, SaveKernels);
             dialog.ShowDialog(this);
             InitKernelVersion();
         }

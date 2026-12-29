@@ -2155,6 +2155,63 @@ namespace MainClient
             });
         }
 
+        private Task DownloadAssetsAsync(CancellationToken token, IProgress<string>? progress = null)
+        {
+            return Task.Run(async () =>
+            {
+                this.InvokeOnUiThreadIfRequired(() =>
+                {
+                    toolStripProgressBarDownload.AutoSize = false;
+                    toolStripProgressBarDownload.Width = 300;
+                    toolStripProgressBarDownload.Visible = true;
+                });
+                double lastReportedProgress = 0;
+                double minProgressStep = 1;
+                DateTime lastProgressUpdate = DateTime.Now;
+                double progressUpdateIntervalMs = 1000;
+                EventHandler<ProgressEventArgs> handler = (s, e) =>
+                {
+                    bool isProgressTooSmall = Math.Abs(e.Progress - lastReportedProgress) < minProgressStep;
+                    bool isTooSoon = (DateTime.Now - lastProgressUpdate).TotalMilliseconds < progressUpdateIntervalMs;
+                    bool notFinished = e.Progress < 100;
+
+                    if (isProgressTooSmall && isTooSoon && notFinished)
+                    {
+                        return;
+                    }
+                    lastReportedProgress = e.Progress;
+                    lastProgressUpdate = DateTime.Now;
+                    progress?.Report($"资产包  下载中 {e.Progress:F0}%");
+                    this.InvokeOnUiThreadIfRequired(() =>
+                    {
+                        toolStripProgressBarDownload.Value = (int)Math.Min(Math.Max(e.Progress, 0), 100);
+                    });
+                };
+                _fileUpdater.ProgressChanged -= handler;
+                _fileUpdater.ProgressChanged += handler;
+                string? zipFilePath = null;
+                try
+                {
+                    zipFilePath = await _fileUpdater.DownloadAssetsAsync(_appSettings.TaskApiUrl, token);
+                    progress?.Report("资产包  正在解压校验");
+                    _kernelCatalog.InstallAssets(zipFilePath, AppContext.BaseDirectory, token);
+                }
+                finally
+                {
+                    _fileUpdater.ProgressChanged -= handler;
+                    if (!string.IsNullOrWhiteSpace(zipFilePath))
+                    {
+                        try { if (File.Exists(zipFilePath)) File.Delete(zipFilePath); } catch { }
+                    }
+                    this.InvokeOnUiThreadIfRequired(() =>
+                    {
+                        toolStripProgressBarDownload.Width = 60;
+                        toolStripProgressBarDownload.Visible = false;
+                    });
+                }
+            });
+        }
+
 
 
         private void button1_Click(object sender, EventArgs e)
