@@ -24,7 +24,30 @@ MainClient 直接引用同级 TaskWorker 项目，启动时通过依赖注入创
 
 多版本模式只使用已启用、安装完整且通过当前显示模式测试的内核。使用默认回退时默认版本也要满足这些条件。无可用版本时会阻止启动。兼容性测试使用独立 Android 样本，检查本地列表页触屏跳转和进程退出。测试仅代表该场景，不覆盖 iOS 或线上站点。隐藏模式和窗口模式各自记录结果，chrome.exe 或 chrome.dll 的大小或修改时间变化后需重新测试。
 
-每次启动固定候选集合。取得设备后每个 UV 只选一次，所有 PV 共用此次选择，保持原始 UA。执行日志按 executionId 记录 UA 类型、声明版本、所选版本和原因。服务器主机状态中的 browser 保持默认版本。配置保存在 appsettings.user.json 的 AppSettings 下，新增 KernelSelectionMode、KernelVersions 和 SkipUnmatchedKernel。
+每次启动固定候选集合。取得设备后每个 UV 只选一次，所有 PV 共用此次选择，保持原始 UA。执行日志按 executionId 记录 UA 类型、声明版本、所选版本和原因。配置保存在 appsettings.user.json 的 AppSettings 下，新增 KernelSelectionMode、KernelVersions 和 SkipUnmatchedKernel。
+
+## 实际内核版本上报
+
+连接成功后，WorkerBrowser 从本次 Chromium 进程的主模块读取四段文件版本，连接日志中的 actualBrowser 记录这个值。定制内核的 Playwright 版本值可能跟随设备 UA。版本管理表仍按选中的安装目录统计，便于排查目录和实际程序不一致的情况。
+
+客户端向 `/api_v2/task-status.php` 的 `update_host` 和 `update_task` 发送相同的版本字段。每批按主机或任务分别汇总，示例如下。
+
+```json
+{
+  "browser": "135.0.7049.111,144.0.7559.91",
+  "metrics": { "start": 3, "dsp": 1 },
+  "browser_versions": {
+    "135.0.7049.111": { "start": 1 },
+    "144.0.7559.91": { "start": 1, "dsp": 1 },
+    "unknown": { "start": 1 }
+  }
+}
+```
+
+- version 仍表示客户端版本。browser 是本批实际版本的去重字符串，多版本以英文逗号分隔。没有已知版本时为空字符串。
+- browser_versions 以完整版本号为键，记录本批的 start、dsp 和 click 增量，零值省略。旧 metrics 已包含这些计数，服务端不能再把明细累加到总数里。
+- 连接尝试结束后计一次 start。启动失败或无法读取文件版本时归入 unknown。页面调试和兼容性测试不产生正式统计。
+- 服务端如需展示版本明细，需要解析并保存 browser_versions，并确保 browser 可容纳多版本字符串。当前仓库未包含该 PHP 接口的实现。
 
 ## 从客户端调试
 

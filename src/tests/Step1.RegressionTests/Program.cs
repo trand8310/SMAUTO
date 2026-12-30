@@ -21,6 +21,7 @@ void Check(bool condition, string name)
 }
 
 KernelChecks.Run(Check);
+await BrowserReportChecks.RunAsync(Check, args);
 
 var proxyInfo = ProxyIpMetadata.Parse(new ProxyTestResult { SuccessUrl = "http://117.21.200.221/api/dash/ipinfo.php", Data = "{query:'192.0.2.1',region:'test'}" });
 Check(proxyInfo.RealIp == "192.0.2.1" && (string?)proxyInfo.Info["region"] == "test", "IP 详情使用强类型解析并保留元数据");

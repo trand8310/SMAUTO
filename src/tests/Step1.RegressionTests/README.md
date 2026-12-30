@@ -8,6 +8,12 @@ dotnet run --project tests/Step1.RegressionTests/Step1.RegressionTests.csproj
 
 KernelChecks 使用临时目录和模拟内核文件，验证旧配置、安装校验、按 UA 选择、回退和跳过、并发轮询、目录隔离、测试结果失效与分版本统计。实际触屏兼容性请在 MainClient 的“版本管理”中单独测试。
 
+BrowserReportChecks 默认用内存 HTTP 处理器检查任务和主机的实际版本分组、快照提交与补报。可选的真实浏览器检查使用独立用户目录，并在浏览器连接后取消。下面的命令使用本机已有的两个版本，测试启动失败及并发时的实际版本上报，不向正式后台发请求。
+
+```powershell
+dotnet run --project tests/Step1.RegressionTests/Step1.RegressionTests.csproj -- --browser-report Build/publish/File/chrome-win/135.0.7049.111/chrome.exe Build/publish/File/chrome-win/144.0.7559.91/chrome.exe
+```
+
 无需启动浏览器或连接业务接口。检查设备种子稳定性与身份区分、
 会话恢复的单调时钟及重复结算、旧插件结果适配、取消和失败原因映射。
 

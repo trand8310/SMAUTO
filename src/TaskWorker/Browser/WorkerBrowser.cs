@@ -13,12 +13,14 @@ namespace TaskWorker.Browser
         private bool _ownsBrowserRuntime;
         internal BrowserStopKind? Failure { get; private set; }
         internal BrowserReclaimResult? Reclaim { get; private set; }
+        internal string? ActualVersion { get; private set; }
         internal IPlaywrightProvider? ExecutionProvider { get; set; }
 
         internal void ResetResult()
         {
             Reclaim = null;
             Failure = null;
+            ActualVersion = null;
         }
         internal async Task<IBrowser?> StartAsync(WorkerRunContext ctx, CancellationToken token)
         {
@@ -47,14 +49,32 @@ namespace TaskWorker.Browser
                 ctx.LastFailureReason ??= lease.StopReason ?? "Browser session stopped";
                 try { ctx.Config.LinkedCts.Cancel(); } catch (ObjectDisposedException) { }
             });
-            log($"Browser connected: executionId={ctx.Config.UniqueId}, pid={lease.ProcessSession.Process.Id}, " +
-                $"kernel={ctx.Config.KernelVersion}, lifetime={settings.IpTtl}s, headless={ctx.Config.TaskArgs.SelectToken("isHiddenMode")}, proxy={ctx.Config.TaskArgs.SelectToken("isProxyMode")}");
             lease.RegisterCleanup(async () =>
             {
                 registration.Dispose();
                 await CleanupPageSessionAsync(ctx);
             });
+            // 定制内核的 IBrowser.Version 会跟随 UA。只从本次已连接进程的主模块读取文件版本。
+            ActualVersion = ReadProcessVersion(lease.ProcessSession.Process);
+            log($"Browser connected: executionId={ctx.Config.UniqueId}, pid={lease.ProcessSession.Process.Id}, " +
+                $"kernel={ctx.Config.KernelVersion}, actualBrowser={ActualVersion ?? "unknown"}, lifetime={settings.IpTtl}s, headless={ctx.Config.TaskArgs.SelectToken("isHiddenMode")}, proxy={ctx.Config.TaskArgs.SelectToken("isProxyMode")}");
             return lease.Browser;
+        }
+
+        private static string? ReadProcessVersion(System.Diagnostics.Process process)
+        {
+            try
+            {
+                var info = process.MainModule?.FileVersionInfo;
+                if (info is not { FileMajorPart: > 0 }) return null;
+                return new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart).ToString();
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
+                or IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                // 进程已退出或无法读取模块信息时，缺失的诊断数据不应中断任务。
+                return null;
+            }
         }
 
         private async Task CleanupPageSessionAsync(WorkerRunContext ctx)

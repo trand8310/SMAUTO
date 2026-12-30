@@ -30,6 +30,7 @@
 
 - 内核管理位于 MainClient/Browser、MainForm.Kernels.cs 和 BrowserVersionForm。旧 KernelVersion 是默认值。按 UA 或轮询时只选已启用且通过当前显示模式本地测试的内核。每次启动保存候选快照，每个 UV 只选一次，通过 kernelVersion 交给 TaskWorker，不回写全局配置或改写设备 UA。调试单独选择已安装的内核。规则和统计口径见 docs/TaskWorker-页面操作与调试.md。
 - 按 UA 依次匹配完整版本、同主版本最新补丁、最近主版本，等距优先较高版本。只有 iOS 或无法解析有效 Chrome 主版本时才回退默认或跳过，不根据 Safari 或 CriOS 推算 Chromium 版本。
+- 主机和任务上报使用连接后进程主模块的实际文件版本，禁止用设备 UA、Playwright 的 IBrowser.Version、安装目录或默认内核替代。取不到时按 unknown 单独统计。每批 metrics 总数和 browser_versions 明细来自同一快照，不能重复结算。
 - 按 UA 和轮询的偏好允许在安装或测试内核前保存。正式任务启动时再由 KernelSelector 校验可用内核和默认回退条件，保存配置时不要构造运行用的选择器。
 - 完整内核仅在版本管理中明确确认后才能覆盖。先在临时目录解压检查，保留旧版本备份，切换失败时尝试回滚。重装成功后使两种显示模式的旧测试记录失效。启动时的自动下载只补齐缺失版本。
 - 使用现有 `BrowserRuntimeManager`、`BrowserRuntimeLease`、`ChromiumSessionManager` 和 Playwright provider/lease 管理资源，不在业务策略中另建独立的启动、连接和销毁链路。

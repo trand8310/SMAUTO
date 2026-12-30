@@ -182,6 +182,10 @@ namespace QTP
 
         #region  任务状态统计&更新
 
+        // 兼容原有字符串字段。一个批次可能有多个实际版本，未知版本仅在分组中计数。
+        private static string BrowserNames(IReadOnlyDictionary<string, Dictionary<string, long>>? groups) =>
+            groups == null ? "" : string.Join(",", groups.Keys.Where(v => v != "unknown").Order(StringComparer.Ordinal));
+
         /// <summary>
         /// 更新任务状态
         /// </summary>
@@ -189,7 +193,8 @@ namespace QTP
         /// <param name="metrics">指标字典，例如 start, dsp, click, success</param>
         /// <param name="token">取消令牌</param>
         /// <returns></returns>
-        public async Task<JToken?> UpdateTaskStatusAsync(int taskId, Dictionary<string, long> metrics, CancellationToken token = default)
+        public async Task<JToken?> UpdateTaskStatusAsync(int taskId, Dictionary<string, long> metrics, CancellationToken token = default,
+            IReadOnlyDictionary<string, Dictionary<string, long>>? browserVersions = null)
         {
             try
             {
@@ -202,6 +207,8 @@ namespace QTP
                     id = taskId,
                     host = host,
                     version = _options.AppVersion,
+                    browser = BrowserNames(browserVersions),
+                    browser_versions = browserVersions,
                     metrics = metrics
                 };
                 var postData = JsonConvert.SerializeObject(bidRequest);
@@ -288,7 +295,8 @@ namespace QTP
         /// <param name="metrics"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async Task<JToken?> UpdateHostStatusAsync(Dictionary<string, long> metrics, CancellationToken token = default)
+        public async Task<JToken?> UpdateHostStatusAsync(Dictionary<string, long> metrics, CancellationToken token = default,
+            IReadOnlyDictionary<string, Dictionary<string, long>>? browserVersions = null)
         {
             metrics ??= new Dictionary<string, long>();
             string wordName = "default";
@@ -315,7 +323,8 @@ namespace QTP
                     host = host,
                     task = _appSettings.TaskName,
                     version = _options.AppVersion,
-                    browser = _appSettings.KernelVersion,
+                    browser = BrowserNames(browserVersions),
+                    browser_versions = browserVersions,
                     proxy = GetProxyHostSafely(_appSettings.ProxyIpUrl),
                     fullproxy = _appSettings.ProxyIpUrl,
                     wordname = wordName,

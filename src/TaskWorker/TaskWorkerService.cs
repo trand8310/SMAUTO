@@ -57,6 +57,7 @@ namespace TaskWorker
         public override string Title => "神马搜索";
 
         private readonly WorkerBrowser _browser;
+        public string? ActualBrowserVersion => _browser.ActualVersion;
         private readonly AliRecommendations _recommendations;
         private readonly StayPageHandler _stay;
         private readonly SearchPageHandler _search;
@@ -176,12 +177,17 @@ namespace TaskWorker
                     DebugSession = debug,
                     LandingDispatcher = LandingPageStrategyDispatcher.CreateDefault(_recommendations)
                 };
-                if (debug == null) QTPExecuteStart(config.TaskId);
                 LogWriteLine($"{this.Title}:ExecuteWorker:Start");
 
                 stage = "browser launch and CDP connection";
                 ctx.RecordStage(stage);
-                var browser = await _browser.StartAsync(ctx, linkedCts.Token);
+                IBrowser? browser;
+                try { browser = await _browser.StartAsync(ctx, linkedCts.Token); }
+                finally
+                {
+                    // 每次尝试仍统计一次。连接失败时版本未知，调试不产生正式统计。
+                    if (debug == null) QTPExecuteStart(config.TaskId);
+                }
                 if (browser == null)
                 {
                     if (ctx.ProxyFailed)

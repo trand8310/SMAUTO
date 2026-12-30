@@ -17,7 +17,7 @@ namespace QTP
         Consumed
     }
 
-    public record TaskEvent(int TaskId, StateType Type, int Count, string? Data = null);
+    public record TaskEvent(int TaskId, StateType Type, int Count, string? Data = null, string? BrowserVersion = null);
 
     public record ProxyIpStatEvent(
         int TaskId,
@@ -93,14 +93,13 @@ namespace QTP
         public long Complete;
         public long HomepageTrigger;
 
-        private long _deltaStart;
-        private long _deltaDsp;
-        private long _deltaClickthrough;
+        // 每个任务和主机各自维护待上报增量。总数与版本明细来自同一份快照。
+        private readonly Dictionary<string, Dictionary<string, long>> _pending = new();
 
         public double ClickRatio => DSP == 0 ? 0 : (double)Clickthrough / DSP;
         public double HomepageTriggerRatio => DSP == 0 ? 0 : (double)HomepageTrigger / DSP;
 
-        public void Add(StateType type, int count)
+        public void Add(StateType type, int count, string? browserVersion = null)
         {
             switch (type)
             {
@@ -110,17 +109,14 @@ namespace QTP
 
                 case StateType.Start:
                     Interlocked.Add(ref Start, count);
-                    Interlocked.Add(ref _deltaStart, count);
                     break;
 
                 case StateType.DSP:
                     Interlocked.Add(ref DSP, count);
-                    Interlocked.Add(ref _deltaDsp, count);
                     break;
 
                 case StateType.Clickthrough:
                     Interlocked.Add(ref Clickthrough, count);
-                    Interlocked.Add(ref _deltaClickthrough, count);
                     break;
 
                 case StateType.Success:
@@ -139,22 +135,53 @@ namespace QTP
                     Interlocked.Add(ref HomepageTrigger, count);
                     break;
             }
+
+            if (type is not (StateType.Start or StateType.DSP or StateType.Clickthrough) || count == 0) return;
+            var version = string.IsNullOrWhiteSpace(browserVersion) ? "unknown" : browserVersion;
+            var key = type.FullName();
+            lock (_pending)
+            {
+                if (!_pending.TryGetValue(version, out var group))
+                    _pending[version] = group = new(3);
+                group[key] = group.GetValueOrDefault(key) + count;
+            }
         }
 
         public TaskMetricDelta SnapshotDelta()
         {
-            return new TaskMetricDelta(
-                Start: Interlocked.Read(ref _deltaStart),
-                Dsp: Interlocked.Read(ref _deltaDsp),
-                Click: Interlocked.Read(ref _deltaClickthrough)
-            );
+            lock (_pending)
+            {
+                if (_pending.Count == 0) return default;
+                var groups = new Dictionary<string, Dictionary<string, long>>(_pending.Count);
+                long start = 0, dsp = 0, click = 0;
+                foreach (var (version, group) in _pending)
+                {
+                    groups[version] = new(group);
+                    start += group.GetValueOrDefault("start");
+                    dsp += group.GetValueOrDefault("dsp");
+                    click += group.GetValueOrDefault("click");
+                }
+                return new TaskMetricDelta(start, dsp, click) { BrowserVersions = groups };
+            }
         }
 
         public void CommitDelta(TaskMetricDelta delta)
         {
-            if (delta.Start != 0) Interlocked.Add(ref _deltaStart, -delta.Start);
-            if (delta.Dsp != 0) Interlocked.Add(ref _deltaDsp, -delta.Dsp);
-            if (delta.Click != 0) Interlocked.Add(ref _deltaClickthrough, -delta.Click);
+            if (delta.BrowserVersions == null) return;
+            lock (_pending)
+            {
+                // 网络请求期间可能有同版本的新事件，只扣除本次已发送的部分。
+                foreach (var (version, sent) in delta.BrowserVersions)
+                {
+                    var group = _pending[version];
+                    foreach (var (key, value) in sent)
+                    {
+                        group[key] -= value;
+                        if (group[key] == 0) group.Remove(key);
+                    }
+                    if (group.Count == 0) _pending.Remove(version);
+                }
+            }
         }
 
         public Dictionary<string, long> ToMetricDictionary(TaskMetricDelta delta)
@@ -169,6 +196,7 @@ namespace QTP
 
     public readonly record struct TaskMetricDelta(long Start, long Dsp, long Click)
     {
+        public IReadOnlyDictionary<string, Dictionary<string, long>>? BrowserVersions { get; init; }
         public bool IsEmpty => Start == 0 && Dsp == 0 && Click == 0;
     }
 
@@ -327,6 +355,7 @@ namespace QTP
 
         private CancellationTokenSource? _runCts;
         private readonly SemaphoreSlim _flushSemaphore;
+        private readonly SemaphoreSlim _flushGate = new(1, 1);
         private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
 
         private readonly int _retryCount;
@@ -694,8 +723,8 @@ namespace QTP
                             continue;
                         }
 
-                        stats.Add(item.Type, item.Count);
-                        _totalStats.Add(item.Type, item.Count);
+                        stats.Add(item.Type, item.Count, item.BrowserVersion);
+                        _totalStats.Add(item.Type, item.Count, item.BrowserVersion);
                     }
 
                     buffer.Clear();
@@ -850,6 +879,14 @@ namespace QTP
         /// </summary>
         public async Task FlushOnceAsync(CancellationToken token = default)
         {
+            // 周期上报和停机上报不能同时发送同一快照。
+            await _flushGate.WaitAsync(token).ConfigureAwait(false);
+            try { await FlushCoreAsync(token).ConfigureAwait(false); }
+            finally { _flushGate.Release(); }
+        }
+
+        private async Task FlushCoreAsync(CancellationToken token)
+        {
             var flushTasks = new List<Task>(64);
 
             foreach (var pair in _tasks)
@@ -974,11 +1011,8 @@ namespace QTP
             await _flushSemaphore.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                await RetryAsync(
-                    () => _adeHelper.UpdateTaskStatusAsync(taskId, metrics, token),
-                    _retryCount,
+                await SendStatsAsync(() => _adeHelper.UpdateTaskStatusAsync(taskId, metrics, token, delta.BrowserVersions),
                     token).ConfigureAwait(false);
-
                 stats.CommitDelta(delta);
             }
             catch (Exception ex)
@@ -1030,11 +1064,8 @@ namespace QTP
             await _flushSemaphore.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                await RetryAsync(
-                    () => _adeHelper.UpdateHostStatusAsync(metrics, token),
-                    _retryCount,
+                await SendStatsAsync(() => _adeHelper.UpdateHostStatusAsync(metrics, token, delta.BrowserVersions),
                     token).ConfigureAwait(false);
-
                 _totalStats.CommitDelta(delta);
             }
             catch (Exception ex)
@@ -1151,6 +1182,17 @@ namespace QTP
         #endregion
 
         #region Retry / Stop Helpers
+
+        private Task SendStatsAsync(Func<Task<JToken?>> send, CancellationToken token) =>
+            RetryAsync(async () =>
+            {
+                var response = await send().ConfigureAwait(false);
+                if (response == null || response["success"] is JValue { Value: false })
+                {
+                    token.ThrowIfCancellationRequested();
+                    throw new HttpRequestException("统计上报未成功，保留本批增量。");
+                }
+            }, _retryCount, token);
 
         private async Task RetryAsync(Func<Task> func, int retryCount, CancellationToken token)
         {
@@ -1457,6 +1499,7 @@ namespace QTP
                 Volatile.Write(ref _state, 4);
 
                 _flushSemaphore.Dispose();
+                _flushGate.Dispose();
                 _lifecycleLock.Dispose();
 
                 foreach (var gate in _baselineInitLocks.Values)

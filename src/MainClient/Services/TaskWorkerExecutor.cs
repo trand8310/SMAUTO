@@ -62,8 +62,9 @@ public sealed class TaskWorkerExecutor
 
         IQTPService? service = null;
         EventHandler<PluginLogEventArgs> logHandler = (_, e) => onLog?.Invoke(e);
-        EventHandler<TaskStateChangedEventArgs> stateHandler = (_, e) =>
-            _aggregator.Enqueue(new TaskEvent(e.Id, e.Type, e.Count, e.Data));
+        EventHandler<TaskStateChangedEventArgs> stateHandler = (sender, e) =>
+            _aggregator.Enqueue(new TaskEvent(e.Id, e.Type, e.Count, e.Data,
+                (sender as TaskWorkerService)?.ActualBrowserVersion));
         EventHandler<TaskAdWordEventArgs> adWordHandler = (_, e) =>
             _aggregator.EnqueueAdWord(e.Type, e.Word);
 
