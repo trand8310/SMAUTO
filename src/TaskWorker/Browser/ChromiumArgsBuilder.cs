@@ -4,6 +4,7 @@ using TaskWorker.DeviceEmulation;
 using TaskWorker.Models;
 using TaskWorker.PlaywrightHumanInput;
 using System.Globalization;
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace TaskWorker.Browser
@@ -71,6 +72,8 @@ namespace TaskWorker.Browser
 
             result.Add("--devtools-passive");
             result.Add("--deny-permission-prompts");
+            result.Add("--hide-bad-flags");
+            result.Add("--hide-crashed-bubble");
 
             if (isIos)
             {
@@ -379,12 +382,20 @@ namespace TaskWorker.Browser
                 var protocol = config.TaskArgs.SelectToken("protocol")?.Value<string>();
                 var endpoint = ProxyFailureClassifier.Address(proxyServer, protocol);
                 args.Add(FormatQuotedSwitch("--proxy-server", endpoint));
-                if (Uri.TryCreate(endpoint, UriKind.Absolute, out var proxyUri) &&
-                    string.Equals(proxyUri.Scheme, "socks5", StringComparison.OrdinalIgnoreCase))
+                if (Uri.TryCreate(endpoint, UriKind.Absolute, out var proxyUri))
                 {
-                    if (!string.IsNullOrWhiteSpace(proxyUri.Host))
-                        args.Add(FormatQuotedSwitch("--host-resolver-rules", $"MAP * ~NOTFOUND , EXCLUDE {proxyUri.Host}"));
-                    args.Add("--proxy-bypass-list=<-loopback>");
+                    // --proxy-strict 会禁止本地 DNS 解析以封堵所有旁路泄漏，仅在代理端点为 IP 字面量时启用
+                    if (!string.IsNullOrWhiteSpace(proxyUri.DnsSafeHost) &&
+                        IPAddress.TryParse(proxyUri.DnsSafeHost, out _))
+                    {
+                        args.Add("--proxy-strict");
+                    }
+                    if (string.Equals(proxyUri.Scheme, "socks5", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrWhiteSpace(proxyUri.Host))
+                            args.Add(FormatQuotedSwitch("--host-resolver-rules", $"MAP * ~NOTFOUND , EXCLUDE {proxyUri.Host}"));
+                        args.Add("--proxy-bypass-list=<-loopback>");
+                    }
                 }
             }
 

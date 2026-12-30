@@ -12,7 +12,7 @@ internal static class LaunchConfiguration
 --webgl-vendor="Google Inc. (Qualcomm)" --webgl-renderer="ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)"
 --hardware-concurrency=8 --device-memory=8 --js-memory-info="29400000|31200000|1130000000" --storage-quota="0|138500073060"
 --user-agent="Mozilla/5.0 (Linux; Android 16; 23117RK66C) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.111 Mobile Safari/537.36 XiaoMi/MiuiBrowser/20.32.1021111"
---platform=Android --platform-version=16.0.0 --product-model="23117RK66C" --make="xiaomi" --brand="XiaoMiBrowser" --brand-version=20.32.1021111
+--platform=Android --platform-version=16.0.0 --product-model="23117RK66C" --make="xiaomi" --brand="Android WebView"
 --time-zone=Asia/Shanghai --lang=zh-CN --accept-language="zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
 --webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip=118.248.225.244
 --window-position=0,0 --device-pixel-ratio=2.625 --screen-size=412,915 --screen-color-depth=24
@@ -20,7 +20,7 @@ internal static class LaunchConfiguration
 --max-touch-points=5 --touch-events=enabled
 --netinfo=4g,cellular,100,8.45,Infinity,0,dynamic --carrier="中国移动" --battery=0,Infinity,21600,0.81,dynamic
 --deny-permission-prompts --allow-permissions=geolocation --geolocation=31.2304,121.4737,25
---devtools-passive --virtual-clipboard
+--devtools-passive --virtual-clipboard --hide-bad-flags --hide-crashed-bubble
 --fingerprint=19 --enable-canvas-noise --enable-audio-noise --disable-pdf-viewer --mobile-autohide-toolbar
 """;
 
