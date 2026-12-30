@@ -1022,6 +1022,8 @@ namespace MainClient
                 CommonHelper.DeleteDownloadDir(downloadsPath, new string[] { ".apk", ".crdownload" });
                 string tempPath = Path.GetTempPath();
                 CommonHelper.DeletePlaywrightDirs(tempPath, "playwright-");
+                CommonHelper.DeletePlaywrightDirs(PlaywrightProvider.TempDirectory, "playwright-");
+                PlaywrightProvider.EnsureTempDirectory();
                 CommonHelper.ClearDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Temp", "Chrome"));
 
                 string historyDir = Path.Combine(Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))?.FullName!, "history");

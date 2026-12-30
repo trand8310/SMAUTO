@@ -32,7 +32,8 @@ namespace MainClient
         [STAThread]
         static void Main()
         {
- 
+            PlaywrightProvider.EnsureTempDirectory();
+
             ApplicationConfiguration.Initialize();
 
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
