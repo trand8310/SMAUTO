@@ -60,7 +60,13 @@ public sealed partial class HumanTouchEngine
         {
         bool hit = await target.EvaluateAsync<bool>(@"(el,p) => {
             const r=el.getBoundingClientRect();
-            const h=el.ownerDocument.elementFromPoint(r.left+r.width*p.rx,r.top+r.height*p.ry);
+            const x=r.left+r.width*p.rx, y=r.top+r.height*p.ry;
+            let h=el.ownerDocument.elementFromPoint(x,y);
+            while (h && h!==el && h.shadowRoot) {
+                const inner=h.shadowRoot.elementFromPoint(x,y);
+                if (!inner || inner===h) break;
+                h=inner;
+            }
             return !!h && (h===el || el.contains(h));
         }", new { rx = (px - box.X) / box.Width, ry = (py - box.Y) / box.Height }).WaitAsync(cancellationToken);
         if (!hit) return false;
@@ -73,7 +79,13 @@ public sealed partial class HumanTouchEngine
             if (frameBox == null || frameBox.Width <= 0 || frameBox.Height <= 0) return false;
             bool frameHit = await frameElement.EvaluateAsync<bool>(@"(el,p) => {
                 const r=el.getBoundingClientRect();
-                const h=el.ownerDocument.elementFromPoint(r.left+r.width*p.rx,r.top+r.height*p.ry);
+                const x=r.left+r.width*p.rx, y=r.top+r.height*p.ry;
+                let h=el.ownerDocument.elementFromPoint(x,y);
+                while (h && h!==el && h.shadowRoot) {
+                    const inner=h.shadowRoot.elementFromPoint(x,y);
+                    if (!inner || inner===h) break;
+                    h=inner;
+                }
                 return !!h && (h===el || el.contains(h));
             }", new { rx = (px - frameBox.X) / frameBox.Width, ry = (py - frameBox.Y) / frameBox.Height }).WaitAsync(cancellationToken);
             if (!frameHit) return false;

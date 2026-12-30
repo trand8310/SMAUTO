@@ -81,15 +81,43 @@ public static class WorkerTouch
     {
         var b = Get(page);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, b.Token);
-        int budgetMs = Math.Clamp(15000 + text.Length * 180, 15000, 60000);
+        int budgetMs = Math.Clamp(15000 + text.Length * 220, 15000, 60000);
         deadline.CancelAfter(budgetMs);
         var ct = deadline.Token;
+
+        // 1. 聚焦前若尚未激活，先通过真实移动端触摸轻点输入框（产生完整 touchstart/touchend/pointer/focus 链路）
+        bool alreadyFocused = false;
+        try
+        {
+            alreadyFocused = await target.EvaluateAsync<bool>(
+                "el => el === el.ownerDocument.activeElement",
+                new LocatorEvaluateOptions { Timeout = 1500 }).WaitAsync(ct);
+        }
+        catch { }
+
+        if (!alreadyFocused)
+        {
+            bool tapped = false;
+            try
+            {
+                tapped = await b.Human.Engine.TapAsync(page, b.Session, target, timeout: 3000,
+                    log: b.Human.Options.Log, cancellationToken: ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+
+            if (tapped)
+            {
+                await Task.Delay(Random.Shared.Next(120, 260), ct);
+            }
+        }
+
         using var input = await HumanInputCoordinator.AcquireAsync(b.Human.Session, ct);
         if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active page changed before keyboard input.");
         using var lease = await CdpTouchRuntime.AcquireAsync(b.Session, ct);
         if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active binding changed before keyboard input.");
 
-        // 聚焦输入框并把光标移到末尾（避免 FillAsync 触发桌面 Control+A 全选特征）
+        // 兜底确保输入框处于聚焦态，并将光标移到末尾（避免 FillAsync 触发桌面 Control+A 全选特征）
         await target.FocusAsync(new() { Timeout = 2000 }).WaitAsync(ct);
         int existingLen = await target.EvaluateAsync<int>(
             """
@@ -109,20 +137,11 @@ public static class WorkerTouch
             if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active binding changed during backspace.");
             await DispatchMobileKeyAsync(b.Session, "rawKeyDown", "Backspace", "", 8, ct);
             await DispatchMobileKeyAsync(b.Session, "keyUp", "Backspace", "", 8, ct);
-            await Task.Delay(Random.Shared.Next(18, 42), ct);
+            await Task.Delay(Random.Shared.Next(20, 48), ct);
         }
 
-        // 移动端软键盘 IME 输入（key=Unidentified, code="", keyCode=229 + Input.insertText）
-        foreach (var rune in text.EnumerateRunes())
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!b.Human.Engine.IsCurrentBinding(page, b.Session)) throw new InvalidOperationException("Active binding changed during keyboard input.");
-            string ch = rune.ToString();
-            await DispatchMobileKeyAsync(b.Session, "rawKeyDown", "Unidentified", "", 229, ct);
-            await b.Session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = ch }).WaitAsync(TimeSpan.FromSeconds(2), ct);
-            await DispatchMobileKeyAsync(b.Session, "keyUp", "Unidentified", "", 229, ct);
-            await Task.Delay(Random.Shared.Next(35, 95), ct);
-        }
+        // 移动端软键盘 IME 拟人节律输入
+        await TypeMobileImeTextCoreAsync(page, b.Session, b.Human, text, ct);
 
         var actual = await target.EvaluateAsync<string>(
             "el => typeof el.value === 'string' ? el.value : (el.textContent || '')",
@@ -131,6 +150,82 @@ public static class WorkerTouch
             throw new InvalidOperationException("Input value differs from the requested text.");
         b.Human.Options.Log?.Invoke($"Input verified (mobile IME): {text.Length} characters");
     }
+
+    public static async Task TypeMobileImeTextAsync(IPage page, ICDPSession session, HumanTouchOperator human,
+        string text, CancellationToken ct)
+    {
+        using var input = await HumanInputCoordinator.AcquireAsync(human.Session, ct);
+        if (!human.Engine.IsCurrentBinding(page, session)) throw new InvalidOperationException("Active page changed before mobile IME input.");
+        using var lease = await CdpTouchRuntime.AcquireAsync(session, ct);
+        if (!human.Engine.IsCurrentBinding(page, session)) throw new InvalidOperationException("Active binding changed before mobile IME input.");
+        await TypeMobileImeTextCoreAsync(page, session, human, text, ct);
+    }
+
+    public static async Task PressMobileEnterAsync(IPage page, ICDPSession session, HumanTouchOperator human,
+        CancellationToken ct)
+    {
+        using var input = await HumanInputCoordinator.AcquireAsync(human.Session, ct);
+        if (!human.Engine.IsCurrentBinding(page, session)) throw new InvalidOperationException("Active page changed before mobile Enter.");
+        using var lease = await CdpTouchRuntime.AcquireAsync(session, ct);
+        if (!human.Engine.IsCurrentBinding(page, session)) throw new InvalidOperationException("Active binding changed before mobile Enter.");
+        await DispatchMobileKeyAsync(session, "rawKeyDown", "Enter", "", 13, ct);
+        await Task.Delay(Random.Shared.Next(28, 65), ct);
+        await DispatchMobileKeyAsync(session, "keyUp", "Enter", "", 13, ct);
+    }
+
+    private static async Task TypeMobileImeTextCoreAsync(IPage page, ICDPSession session, HumanTouchOperator human,
+        string text, CancellationToken ct)
+    {
+        var runes = text.EnumerateRunes().ToArray();
+        int idx = 0;
+        int nextPauseAt = Random.Shared.Next(3, 7);
+        while (idx < runes.Length)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!human.Engine.IsCurrentBinding(page, session))
+                throw new InvalidOperationException("Active binding changed during keyboard input.");
+
+            // 中文等 CJK 连续字符偶发按 2 字词组上屏，贴合手机拼音候选词点击提交特征
+            int chunkLen = 1;
+            if (idx + 1 < runes.Length && IsCjkRune(runes[idx]) && IsCjkRune(runes[idx + 1]) &&
+                Random.Shared.NextDouble() < 0.35)
+            {
+                chunkLen = 2;
+            }
+
+            var chunk = chunkLen == 1
+                ? runes[idx].ToString()
+                : string.Concat(runes[idx].ToString(), runes[idx + 1].ToString());
+
+            await DispatchMobileKeyAsync(session, "rawKeyDown", "Unidentified", "", 229, ct);
+            await session.SendAsync("Input.insertText", new Dictionary<string, object> { ["text"] = chunk })
+                .WaitAsync(TimeSpan.FromSeconds(2), ct);
+            await DispatchMobileKeyAsync(session, "keyUp", "Unidentified", "", 229, ct);
+
+            idx += chunkLen;
+            if (idx >= runes.Length) break;
+
+            int delayMs;
+            if (idx >= nextPauseAt)
+            {
+                delayMs = Random.Shared.Next(110, 230);
+                nextPauseAt = idx + Random.Shared.Next(3, 7);
+            }
+            else if (chunkLen > 1)
+            {
+                delayMs = Random.Shared.Next(75, 165);
+            }
+            else
+            {
+                delayMs = Random.Shared.Next(35, 105);
+            }
+            await Task.Delay(delayMs, ct);
+        }
+    }
+
+    private static bool IsCjkRune(Rune r) =>
+        (r.Value >= 0x4E00 && r.Value <= 0x9FFF) ||
+        (r.Value >= 0x3400 && r.Value <= 0x4DBF);
 
     private static Task DispatchMobileKeyAsync(ICDPSession session, string type, string key, string code, int keyCode, CancellationToken ct)
     {

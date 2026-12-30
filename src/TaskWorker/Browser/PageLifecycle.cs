@@ -203,10 +203,21 @@ namespace TaskWorker.Browser
         {
             token.ThrowIfCancellationRequested();
 
-            while (ctx.Context!.Pages.Count > 1)
+            int guard = 0;
+            while (ctx.Context!.Pages.Count > 1 && guard++ < 32)
             {
                 token.ThrowIfCancellationRequested();
-                await ctx.Context.Pages[^1].CloseAsync();
+                var pages = ctx.Context.Pages;
+                if (pages.Count <= 1) break;
+                var extra = pages[^1];
+                if (extra.IsClosed) continue;
+                try
+                {
+                    await extra.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5), token);
+                }
+                catch (PlaywrightException ex) when (IsClosedPlaywrightException(ex))
+                {
+                }
             }
 
             var page = ctx.Context.Pages.Count == 0 ? await ctx.Context.NewPageAsync().WaitAsync(token) : ctx.Context.Pages[0];

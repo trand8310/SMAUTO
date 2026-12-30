@@ -159,7 +159,7 @@ public sealed class CustomerServiceLandingPageStrategy : ILandingPageStrategy
         if (active == null || active.Page.IsClosed) return false;
         var page = active.Page;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(8000);
+        budget.CancelAfter(12000);
         var ct = budget.Token;
         try
         {
@@ -175,10 +175,7 @@ public sealed class CustomerServiceLandingPageStrategy : ILandingPageStrategy
                 if (!tapped) return false;
                 await Task.Delay(CommonHelper.RandomRange(350, 700), ct);
 
-                using (await HumanTouchP3.Input.HumanInputCoordinator.AcquireAsync(ctx.human.Session, ct))
-                {
-                    await page.Keyboard.InsertTextAsync(message).WaitAsync(TimeSpan.FromSeconds(3), ct);
-                }
+                await WorkerTouch.TypeMobileImeTextAsync(page, active.Session, ctx.human, message, ct);
 
                 ctx.Operator.Log($"{label}: 已输入咨询内容「{message}」");
                 await Task.Delay(CommonHelper.RandomRange(600, 1200), ct);
@@ -193,11 +190,8 @@ public sealed class CustomerServiceLandingPageStrategy : ILandingPageStrategy
                 }
                 else
                 {
-                    using (await HumanTouchP3.Input.HumanInputCoordinator.AcquireAsync(ctx.human.Session, ct))
-                    {
-                        await page.Keyboard.PressAsync("Enter").WaitAsync(TimeSpan.FromSeconds(2), ct);
-                    }
-                    ctx.Operator.Log($"{label}: 未找到显式发送按钮，已按回车发送咨询");
+                    await WorkerTouch.PressMobileEnterAsync(page, active.Session, ctx.human, ct);
+                    ctx.Operator.Log($"{label}: 未找到显式发送按钮，已按移动端软键盘回车发送咨询");
                 }
 
                 var waitReply = TimeSpan.FromMilliseconds(Random.Shared.Next(2400, 4201));
